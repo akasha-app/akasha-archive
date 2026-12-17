@@ -8,6 +8,10 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
     crane.url = "github:ipetkov/crane";
+    nix-github-release = {
+      url = "github:lambdalisue/nix-github-release/v0.1.3";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
   };
 
   outputs =
@@ -16,6 +20,7 @@
       nixpkgs,
       rust-overlay,
       crane,
+      nix-github-release,
       ...
     }:
     let
@@ -40,8 +45,13 @@
           inherit (pkgs) lib;
           rust = pkgs.rust-bin.fromRustupToolchainFile ./rust-toolchain.toml;
           craneLib = (crane.mkLib pkgs).overrideToolchain (_: rust);
+          # The tag this flake was fetched at, from VERSION; see
+          # github:lambdalisue/nix-github-release.
+          version = nix-github-release.lib.version { inherit self; };
           build = {
             pname = "akasha-archive";
+            # Cargo.toml's placeholder, so the dependency layer stays cached
+            # across releases; the package itself is stamped with the version.
             version = "0.0.0";
             src = lib.fileset.toSource {
               root = ./.;
@@ -56,15 +66,17 @@
             cargoExtraArgs = "--locked --bin akasha-archive";
             strictDeps = true;
             buildInputs = lib.optionals pkgs.stdenv.hostPlatform.isDarwin [ pkgs.libiconv ];
-            # The tests run with `just test`.
+            # The tests run in CI and with `just test`.
             doCheck = false;
           };
           akasha-archive = craneLib.buildPackage (
-            build
-            // {
-              cargoArtifacts = craneLib.buildDepsOnly build;
-              meta.mainProgram = "akasha-archive";
-            }
+            nix-github-release.lib.stampCargo { inherit pkgs version; } (
+              build
+              // {
+                cargoArtifacts = craneLib.buildDepsOnly build;
+                meta.mainProgram = "akasha-archive";
+              }
+            )
           );
         in
         {
@@ -84,7 +96,6 @@
             packages = [
               rust
               pkgs.just
-              pkgs.nixfmt
             ]
             ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isDarwin [ pkgs.libiconv ];
           };

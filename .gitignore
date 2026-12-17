@@ -1,4 +1,5 @@
-/target/
-/.direnv/
+/target
 /.envrc
-/result
+.direnv/
+result
+/.claude/worktrees/

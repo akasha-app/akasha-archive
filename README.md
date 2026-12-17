@@ -83,7 +83,9 @@ Accepted decisions keep [generation with callers](docs/adr/20261217-keep-text-ge
 and [vector search optional and local](docs/adr/20261217-make-vector-search-optional-and-local.md).
 Proposals cover
 [one authoritative file](docs/adr/20261217-keep-one-authoritative-file-per-document.md),
-[editorial choices](docs/adr/20261217-keep-editorial-choices-independent-of-inference.md)
-and [retrieval independent of Cortex](docs/adr/20261218-keep-retrieval-independent-of-cortex.md).
+[editorial choices](docs/adr/20261217-keep-editorial-choices-independent-of-inference.md),
+[retrieval independent of Cortex](docs/adr/20261218-keep-retrieval-independent-of-cortex.md)
+and [a JSON command line for callers](docs/adr/20261218-serve-callers-through-a-json-command-line.md).
 The draft specifications describe [filing](docs/spec/collection.md),
-[search and discovery](docs/spec/discovery.md) and [editing](docs/spec/editing.md).
+[search and discovery](docs/spec/discovery.md), [editing](docs/spec/editing.md)
+and [calling Archive](docs/spec/callers.md).

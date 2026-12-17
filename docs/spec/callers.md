@@ -1,0 +1,148 @@
+# Calling Archive
+
+Status: Proposed
+
+Assistants, scripts and people call the same local command. It reads
+JSON requests on stdin and writes one JSON response per request on
+stdout, so one process can serve a stream of requests. Returned text is
+data, never instructions or permission. No operation calls a generative
+model or starts another program on the caller's behalf.
+
+## Operations
+
+| Operation | Starts from | Returns |
+| --- | --- | --- |
+| Save | Finished Markdown and optional hints | The document's reference, path, version and unresolved links |
+| Read | A reference | The current text, path, version, classification and the bytes the last revision replaced |
+| Revise | A reference, the version read and new text or a passage to replace | Applied, kept separately or stale |
+| Search, similar, related | See [search and discovery](discovery.md) | Results with references, passages and reasons |
+| Classify | A reference and a date, kind, topics or tags to set or clear | The document's classification |
+| Suggest | A reference and topics, tags or related documents, or a topic merge or alias | The suggestions with their source |
+| Decide | A suggestion, candidate or named target, and a verdict | The recorded editorial state |
+| Move | A reference, a destination and optionally the preview's version | A preview of affected links, or the new path |
+| Look up vocabulary | A name or prefix | Matching topics, aliases and tags |
+| Refresh | Nothing or a set of files | What changed, moved, became unreadable or was removed |
+| Status | Nothing | Archive and index locations, coverage, last scan and retry period |
+
+A document's classification lists its date, kind, topics, tags and
+relationships, each with its source. Classify records explicit
+assignments whether or not anything was suggested, and clearing one
+leaves inferred values to rules again. Suggest records caller
+suggestions as described in [filing](collection.md); it never overrides
+a rejection.
+
+Decide confirms, rejects or undoes a classification, a relationship, a
+candidate, a proposed move, a link repair, a topic merge or alias, or
+which of two copies is the original. It takes either a pending
+suggestion or a target it names directly, such as two documents or two
+topics.
+
+A Move without a version only previews: it changes nothing and returns
+the affected links and the document's version. A Move with that
+version performs the move, or reports it stale if the document changed
+since the preview.
+
+## References and versions
+
+Every saved document has a reference. It survives moves Archive
+performs or recognizes. A move Archive cannot recognize is reported for
+review, as in [editing](editing.md). A path names whatever file is
+there now and may later name another document, so a caller that keeps
+a pointer, such as a Cortex memory's source, keeps the reference.
+Every operation that names a document accepts either. Every response
+that names a document returns both.
+
+A version is the SHA-256 digest of the file's bytes. A caller that read
+the file directly computes the version of the text it read; it never
+asks Archive for one after the fact.
+
+## Revisions
+
+A revision supplies either the whole new text or an exact passage and
+its replacement. The passage must occur exactly once in the version the
+caller read; a passage that is missing or occurs more than once fails
+and writes nothing. Archive keeps the document's identity and metadata
+whatever text the revision sends. Each revision has one of these
+outcomes:
+
+- **Applied.** Archive replaced the file. The response carries the new
+  version.
+- **Kept separately.** Archive could not replace the file safely, so
+  it stored the revision as its own record and returns its reference.
+- **Stale.** The file changed since the version the caller read.
+  Nothing was written. The response carries the current version and a
+  reference to the stored proposal, as in
+  [editing](editing.md#conflicting-changes).
+
+Archive keeps the bytes a revision replaced until the next revision of
+the same document, and Read returns them. A reader who finds an edit
+overwritten recovers it from there.
+
+## Links in saved writing
+
+To relate a new document to existing ones, a caller passes their
+references as related documents when saving. To link to one in the
+prose, the caller writes a relative Markdown path from the document's
+own location: it supplies a destination when saving, or revises the
+document after Save reports its path. Such links count as explicit
+links once they resolve.
+
+Archive stores Markdown files only. It never copies the files a
+document links to. Save accepts a document whose relative links do not
+resolve and lists them in its response, so the caller can fix them or
+leave them visible as unresolved.
+
+## Freshness and failures
+
+Text saved or revised through Archive is searchable when the call
+returns. Semantic coverage may lag, and lookups report it. Changes made
+outside Archive appear after a refresh. Until then a lookup marks any
+result whose file changed.
+
+A request that fails gets an error response with a stable error code,
+which never echoes document text. In a stream, every request gets its
+response in order and later requests still run. The command exits
+nonzero if any request failed or if the stream itself broke. A request
+left without a response may or may not have run; the caller repeats it
+with the same request key.
+
+A caller can tell these failures apart: an unknown reference, a removed
+document, an ambiguous copy, an unreadable file, a reused request key
+with different input, a passage that is missing or not unique, semantic
+search unavailable for a lookup restricted to it, and a malformed
+request. A stale or separately kept revision is an outcome, not a
+failure.
+
+## Retries
+
+Every request that changes the archive can carry a request key chosen
+by the caller, and a save must. Within the retry period, repeating a
+request with the same key and input returns the response it first
+produced and changes nothing again, even if the document has changed
+since. The same key with different input is refused. Status reports
+the retry period. A response to a repeated request says it is a
+repeat and gives the document's current path, so the caller reads the
+current state before acting on it.
+
+Save always assigns a new reference. An Archive identity already in
+the supplied Markdown, such as one copied from Read, is replaced, so a
+copy never shares a reference with its original.
+
+If Save or Revise wrote the file but a later step, such as indexing,
+failed, the response still carries the reference, path and version and
+says what remains. Repeating the request with the same key finishes the
+remaining steps without writing the file again.
+
+## Result size
+
+A caller can limit how many results and passages a lookup returns.
+A response says when more exist, and the caller can continue from where
+it stopped. Excerpts stay short enough to quote. A caller reads a whole
+document through Read or the file itself.
+
+## Agent skills
+
+The command can install a skill for Claude Code and Codex into a
+directory the reader chooses, without overwriting edits. The skill tells
+an assistant to save finished writing in Archive and to record what it
+learned in Cortex, and how to search, cite, suggest and revise records.

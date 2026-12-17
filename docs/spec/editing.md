@@ -30,12 +30,16 @@ recreates the file from cached text nor deletes linked attachments.
 
 ## Conflicting changes
 
-An assistant revising an existing document must identify the version
-it read. Archive refuses a stale replacement, preserves the current
-file and returns the proposed edit for comparison. A writer can reapply
-the edit after reading the new version.
+An assistant revising an existing document must identify the
+[version](callers.md#references-and-versions) it read. Archive refuses
+a stale replacement, preserves the current file and keeps the
+proposed edit for comparison. A writer can reapply the edit after
+reading the new version.
 
 An independent editor can write during a save and may ignore coordination
-with Archive. When safe replacement cannot be ensured, Archive must
-offer the revision separately. It cannot prevent another program from
-overwriting files or recover history it never observed.
+with Archive. Archive checks the version again just before replacing a
+file and keeps the bytes it replaced, so an edit saved in that last
+instant can still be recovered. When safe replacement cannot be
+ensured, Archive offers the revision separately. It cannot prevent
+another program from overwriting files or recover history it never
+observed.

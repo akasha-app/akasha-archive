@@ -13,8 +13,8 @@ passages and references. The caller interprets them.
   topic and tag. Hybrid search combines text and semantic matches into
   one result list. Readers can restrict a lookup to text matches or to
   semantic matches.
-- **Similar** starts with a document, or with a passage the caller
-  quotes or names by its heading. It finds other documents with similar
+- **Similar** starts with a document, or with one of its passages
+  that the caller quotes or names by its heading. It finds other documents with similar
   wording or, when available, meaning. No pre-existing link is required.
 - **Related** starts with a document and shows outgoing links,
   backlinks, confirmed relationships, shared topics and tags, and
@@ -45,9 +45,11 @@ can always tell a recorded relationship from a candidate.
 
 ## Decide on a candidate
 
-A reader or caller can confirm or reject any candidate a lookup
-returns. This records an editorial choice about the pair of documents,
-whichever of them the lookup started from. A rejected pair is never
+A reader or caller can confirm or reject a candidate that Similar or
+Related returns. This records an editorial choice about the pair of the
+starting document and the candidate, whichever of them a later lookup
+starts from. A Search result has no starting document; relating it to
+another document takes a suggestion or a decision that names both. A rejected pair is never
 offered again as a suggestion: Related leaves it out and Similar marks
 it as rejected. Either document can still be found on its own.
 

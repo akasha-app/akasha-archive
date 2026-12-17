@@ -37,7 +37,11 @@ root, next to Senses and Cortex. That keeps one root to back up and
 needs no setup, but a person browsing their documents will not stumble
 on it. Reporting the absolute path on every save, and letting a reader
 choose a visible folder, keeps the files reachable without an Archive
-command. Should the first run ask for a visible folder instead?
+command.
+
+**Decision.** Keep the default and never prompt. Assistants and scripts
+call Archive without a terminal, so a first-run question would block
+them. A reader who wants a visible folder sets it once.
 
 ## How should a file carry its identity?
 
@@ -54,6 +58,11 @@ but loses the association on some external moves. A path as identity
 makes every rename a new document. The choice depends on whether the
 whole file or only its prose must stay untouched.
 
+**Decision.** Use the header. Only the prose must stay untouched, and
+an ID that travels inside the file survives moves made by any tool.
+Archive adds a YAML front matter field to files it saves and leaves
+other front matter fields alone.
+
 ## How far can classification go?
 
 **Recommendation.** Start with explicit hints, configured names and
@@ -67,10 +76,10 @@ of that suggestion without treating it as a citation. Optional local
 embeddings can help find the guide. The caller decides whether to use
 a generative model and what material to share with it.
 
-**Open question.** Which caller suggestions should immediately affect
-filing, and which should appear only as candidates? A topic supplied
-with new writing could guide its initial placement. A later suggestion
-about an existing record should leave its path alone.
+**Decision.** Hints supplied with new writing guide its initial
+placement: a destination wins, then a date for a diary, then a single
+unambiguous topic, then the inbox. A topic hint may create a new topic
+folder. Every later suggestion is a candidate. It never moves a file.
 
 ## How should we evaluate retrieval?
 
@@ -82,9 +91,7 @@ needs a dictionary and can miss names it does not know. Normalizing
 full-width and half-width forms or kana variants also changes what
 counts as a text match. Archive keeps its own indexes
 ([proposal](../adr/20261218-keep-retrieval-independent-of-cortex.md)),
-so model files and libraries are all it can share with Cortex. The
-[discovery proposal](../spec/discovery.md) names operations, not a
-command syntax.
+so model files and libraries are all it can share with Cortex.
 
 Compare text-only and hybrid retrieval before selecting a model. Build
 a small invented collection around the [field guide](../../README.md)
@@ -106,6 +113,34 @@ would justify hybrid search or a given model. These are evaluation
 questions, not measured results. No model or ranking method has been
 selected.
 
+**Decision.** Index NFKC-normalized text as overlapping three-character
+sequences, so any verbatim query of three or more characters matches
+without a dictionary, in Japanese and inside Latin words alike. A
+shorter query scans the normalized text directly. A section is the
+text under one Markdown heading, named by its heading path. The first
+release ships text search only and reports semantic search as
+unavailable. Run the evaluation above before
+adding embeddings. Start it with the multilingual E5 model Cortex
+already installs, and merge text and semantic rankings by reciprocal
+rank fusion.
+
+## What should the command's requests look like?
+
+**Working direction.** One command takes JSON requests, like Cortex
+([proposal](../adr/20261218-serve-callers-through-a-json-command-line.md)).
+The [calling proposal](../spec/callers.md) names operations, outcomes
+and error conditions, not field names or error codes. Settle those with
+the first implementation and describe them in full in the spec before
+accepting it. A content hash serves as the version because a caller
+that read the file directly can compute it. A counter would need
+Archive to observe every edit.
+
+**Decision.** Each operation is a subcommand of `akasha-archive`, like
+Cortex. A subcommand reads one JSON object, or one object per line,
+from stdin. Request keys are kept for 30 days, long enough for an agent
+to retry after an interrupted session. No MCP wrapper until a host
+without a shell needs Archive.
+
 ## What should the first version preserve?
 
 **Recommendation.** Support Markdown records, direct edits, local
@@ -118,6 +153,11 @@ Allow ordinary relative attachment links. Defer managed attachment
 imports, automatic revision history, enforced immutability, remote
 synchronization and permanent deletion tools. A folder copy can preserve
 the current collection but cannot recover overwritten versions.
+
+**Decision.** The first release implements every operation in the
+[calling proposal](../spec/callers.md) with text search only. Generated
+`Browse/` pages, embeddings and proposed moves come later; until then
+a reader browses folders and moves files with Move.
 
 ## How do these choices interact?
 

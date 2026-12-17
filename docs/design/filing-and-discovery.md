@@ -129,10 +129,21 @@ guarantee. The same limits apply to link repairs and moves.
 
 ## Decisions before implementation
 
-- Is a new topic hint from the writing assistant enough to create a
-  folder, or should only established topics get physical directories?
-- Is detecting changed link targets worth keeping durable link history?
-- Should independent editing or automatic in-place revision be the
-  default for existing originals?
-- Are document folders in scope for the first release? If deferred,
-  limit relocation guarantees to self-contained Markdown.
+- **A new topic hint creates a folder.** A single unambiguous name from
+  the writing assistant is enough. Rejecting the topic later leaves the
+  file where it is.
+- **Links are current paths.** The first release resolves Markdown
+  links against today's files and keeps ID relationships only for
+  relationships recorded through Archive. Durable link history waits
+  until a reused path proves to be a real problem.
+- **Revise in place when the version matches.** A revision against the
+  current version replaces the file. A stale one is kept separately.
+  An editor can still write between the last check and the
+  replacement, so Archive keeps the replaced bytes until the next
+  revision of that document. Assistants need in-place revision to
+  maintain living guides, and the kept bytes turn the remaining window
+  from a silent loss into a recoverable one.
+- **Self-contained Markdown only.** Document folders and their assets
+  wait for a later release. A document whose relative links point
+  outside the archive is still saved, with those links reported as
+  unresolved; Archive never copies the targets.

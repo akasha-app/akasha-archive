@@ -73,3 +73,9 @@ Allow ordinary relative attachment links. Defer managed attachment
 imports, automatic revision history, enforced immutability, remote
 synchronization and permanent deletion tools. A folder copy can preserve
 the current collection but cannot recover overwritten versions.
+
+## How do these choices interact?
+
+[Filing once and discovering later](filing-and-discovery.md) explores
+an empty collection, an old path reused by another document, local
+assets, interrupted saves and independent editors.

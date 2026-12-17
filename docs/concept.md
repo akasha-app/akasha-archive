@@ -45,7 +45,10 @@ words. A close match gives the reader something to inspect. It cannot
 decide where a document belongs or what its author meant.
 
 Senses handles incoming material. Cortex supports agent recall. Archive
-keeps the document someone chose to preserve. Reading it should require
+keeps the document someone chose to preserve. An assistant records what
+it learned in Cortex and saves finished writing in Archive. Cortex may
+remember what a record says and where it lives, but the record in
+Archive remains the text to read and correct. Reading it should require
 neither component, a running service nor an Archive command.
 
 Archive does not decide which observations deserve publication, silently

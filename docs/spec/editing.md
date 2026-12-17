@@ -22,8 +22,10 @@ authored prose may break in an ordinary reader. Archive reports known
 breakage and offers repairs for review. It leaves ambiguous targets
 unresolved. References from outside the collection may be unknown.
 
-After a confirmed external removal, the document disappears from active
-results. Remaining references show a missing target. Refresh neither
+A refresh confirms an external removal when the file is gone, no moved
+copy matches it and its folder can still be read. A missing file in an
+unreadable folder is reported as unreadable instead. After a confirmed
+removal, the document disappears from active results. Remaining references show a missing target. Refresh neither
 recreates the file from cached text nor deletes linked attachments.
 
 ## Conflicting changes

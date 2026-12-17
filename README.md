@@ -5,8 +5,16 @@ Akasha Archive keeps finished writing readable and easy to find.
 **Design draft.** There is no executable yet. The examples illustrate
 the proposed experience.
 
-Archive works without an LLM. An assistant can use the same tools as
-a person or script to look up existing topics and suggest connections.
+People, scripts and AI assistants use the same tools to file Markdown,
+find original passages and maintain links. A person can still read and
+edit the files directly. Archive never calls a generative LLM.
+
+| Task | Available without a model | With optional local embeddings |
+| --- | --- | --- |
+| File and organize | Choose a path, apply rules, track tags and links | Same behavior |
+| Search by question | Match words and filter by metadata | Also find passages phrased differently |
+| Find similar writing | Compare wording with a source document | Also compare meaning |
+| Explore relationships | Follow links, topics and tags | Also see semantic candidates |
 
 ## One evening, two ways back
 
@@ -52,6 +60,20 @@ as text. Adding the topic later lets a refresh connect the entry.
 The tree shows reader-facing files. Folder names and generated browse
 pages are proposals. Only one copy of each document needs editing.
 
+## Find a passage without remembering its words
+
+Suppose the field guide says “Use a dim red lamp to keep your eyes
+adjusted to the dark.” A search for “preserving night vision” might
+surface that passage with local embeddings. Without them, a reader can
+search for “red lamp” or browse Star Club. Either way the result opens
+the guide itself.
+
+An assistant organizing “Red light” can ask for similar documents,
+read the matching section and propose a connection. The match alone
+never moves the note or adds a citation. If the reader rejects the
+connection, Related stops suggesting it and Similar marks it as
+rejected, whichever note the lookup starts from.
+
 ## Review the design
 
 Start with the [concept](docs/concept.md) and
@@ -60,7 +82,8 @@ Start with the [concept](docs/concept.md) and
 Accepted decisions keep [generation with callers](docs/adr/20261217-keep-text-generation-in-calling-applications.md)
 and [vector search optional and local](docs/adr/20261217-make-vector-search-optional-and-local.md).
 Proposals cover
-[one authoritative file](docs/adr/20261217-keep-one-authoritative-file-per-document.md)
-and [editorial choices](docs/adr/20261217-keep-editorial-choices-independent-of-inference.md).
-The draft specifications describe [discovery](docs/spec/collection.md)
-and [editing](docs/spec/editing.md).
+[one authoritative file](docs/adr/20261217-keep-one-authoritative-file-per-document.md),
+[editorial choices](docs/adr/20261217-keep-editorial-choices-independent-of-inference.md)
+and [retrieval independent of Cortex](docs/adr/20261218-keep-retrieval-independent-of-cortex.md).
+The draft specifications describe [filing](docs/spec/collection.md),
+[search and discovery](docs/spec/discovery.md) and [editing](docs/spec/editing.md).

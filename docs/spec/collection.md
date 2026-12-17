@@ -1,4 +1,4 @@
-# Keeping and finding documents
+# Filing documents
 
 Status: Proposed
 
@@ -13,6 +13,15 @@ to choose a readable home and a title-based filename. Unclear cases
 go to an inbox visible in ordinary searches. A name collision leaves
 the existing document intact and gives the newcomer a distinct name.
 The writer gets the actual path even if further organization fails.
+
+## Date and kind
+
+A record can carry a date and a kind. The date is the day the writing
+is about, such as the evening a diary entry describes. The kind names
+what the writing is, such as a diary entry, a guide or a memo. The
+writer supplies either one, or a local rule infers it. Neither comes
+from file timestamps. A reader can correct both like any other
+classification.
 
 ## Organize without rewriting
 
@@ -41,18 +50,25 @@ Once filed, a document stays where the reader placed or found it until
 someone accepts a move or moves it directly. Changing a title or
 correcting a tag alone does not rename the file.
 
-## Find and recover
+See [search and discovery](discovery.md) for how readers find records
+and how optional indexes affect results.
 
-Readers can combine folder, date, tag and text, then follow incoming
-or outgoing links and explore suggested neighbors. A hit identifies
-the current file and shows matching text or the reason it matched.
-Unresolved links remain visible. A reader can tell when results are
-incomplete or reflect an earlier scan.
+## Where the archive lives
 
-Archive uses `archive/` under the absolute directory named by
-`AKASHA_DATA`, defaulting to `~/.local/share/akasha` when unset.
-Moving the whole archive, including editorial metadata and local rules,
-preserves its records and choices. Readers can rebuild text search, rule-based
-classifications and backlinks without access to the old index.
-Caller input needed to reproduce those results travels with the
-collection. Rebuilding never asks the caller to repeat its analysis.
+One archive directory holds the records and everything that must
+survive with them: editorial choices, document identities, local rules
+and caller input. Search indexes live outside it, under the absolute
+directory named by `AKASHA_DATA` (default `~/.local/share/akasha`),
+which other Akasha tools share.
+
+The archive directory defaults to `archive/` under that same root. A
+reader can choose any other directory, such as a visible folder among
+their documents. Every save reports the absolute path of the file it
+wrote.
+
+## Move and rebuild the collection
+
+Copying the archive directory preserves its records and choices.
+Search indexes need not move. Readers can rebuild text search,
+rule-based classifications and backlinks without access to the old
+index. Rebuilding never asks the caller to repeat its analysis.

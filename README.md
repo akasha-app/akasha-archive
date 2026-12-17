@@ -57,7 +57,9 @@ pages are proposals. Only one copy of each document needs editing.
 Start with the [concept](docs/concept.md) and
 [open decisions](docs/design/questions.md).
 
-Proposed decisions cover [the role of LLMs](docs/adr/20261217-keep-llm-use-in-calling-applications.md),
+Accepted decisions keep [generation with callers](docs/adr/20261217-keep-text-generation-in-calling-applications.md)
+and [vector search optional and local](docs/adr/20261217-make-vector-search-optional-and-local.md).
+Proposals cover
 [one authoritative file](docs/adr/20261217-keep-one-authoritative-file-per-document.md)
 and [editorial choices](docs/adr/20261217-keep-editorial-choices-independent-of-inference.md).
 The draft specifications describe [discovery](docs/spec/collection.md)

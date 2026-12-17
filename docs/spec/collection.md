@@ -16,8 +16,7 @@ The writer gets the actual path even if further organization fails.
 
 ## Organize without rewriting
 
-All operations work without model credentials, a local language model
-or an active assistant. Archive never sends records to a model.
+Filing and organizing work without any model or active assistant.
 People, scripts and assistants can look up existing topics and aliases,
 search for documents and supply optional topics, tags or related
 documents at intake or later.
@@ -53,7 +52,7 @@ incomplete or reflect an earlier scan.
 Archive uses `archive/` under the absolute directory named by
 `AKASHA_DATA`, defaulting to `~/.local/share/akasha` when unset.
 Moving the whole archive, including editorial metadata and local rules,
-preserves its records and choices. Readers can rebuild search, rule-based
+preserves its records and choices. Readers can rebuild text search, rule-based
 classifications and backlinks without access to the old index.
 Caller input needed to reproduce those results travels with the
 collection. Rebuilding never asks the caller to repeat its analysis.

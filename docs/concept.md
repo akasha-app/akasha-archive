@@ -35,10 +35,14 @@ to contribute one.
 
 ## Boundaries
 
-Archive is a tool an assistant can use. It never calls a language
-model. People and scripts have the same ability to look up topics,
-suggest connections and correct classifications. Archive applies
-local rules even when nobody supplies hints.
+People, scripts and assistants use the same tools to look up topics,
+suggest connections and correct classifications. Archive applies local
+rules even when nobody supplies hints.
+
+Writing and interpreting prose belong to callers. Archive can use an
+optional local embedding model to find passages expressed in different
+words. A close match gives the reader something to inspect. It cannot
+decide where a document belongs or what its author meant.
 
 Senses handles incoming material. Cortex supports agent recall. Archive
 keeps the document someone chose to preserve. Reading it should require

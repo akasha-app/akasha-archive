@@ -56,8 +56,9 @@ distinguish a planet from a boat with that name.
 
 An assistant can search for “night vision”, inspect a matching guide
 and suggest it as related to “Red light”. Archive can show the source
-of that suggestion without treating it as a citation. The caller decides
-whether to use a model and what material to share with it.
+of that suggestion without treating it as a citation. Optional local
+embeddings can help find the guide. The caller decides whether to use
+a generative model and what material to share with it.
 
 **Open question.** Which caller suggestions should immediately affect
 filing, and which should appear only as candidates? A topic supplied

@@ -28,10 +28,9 @@ Akasha Archive keeps finished writing readable and easy to find.
 
 ## Quality gate
 
-Run `just ci` inside `nix develop` before committing: it checks formatting,
-runs clippy with warnings as errors, and runs the tests. When docs change,
-check links and review all examples for private data. Use invented examples
-only.
+Run `just ci` before reporting a change as done. CI runs the same recipe.
+When docs change, check links and review all examples for private data. Use
+invented examples only.
 
 ## Layout
 
@@ -42,6 +41,8 @@ only.
 | `src/` | the library and the `akasha-archive` command |
 | `tests/` | behaviour tests for the library and the command |
 | `skills/` | the agent skill the command installs |
+| `scripts/` | the version stamp the release runs and `just ci` checks |
+| `.github/` | CI workflows |
 
 ## Language
 
@@ -75,4 +76,5 @@ Scoped Commits:
 | `docs` | README, concept, design questions and writing conventions |
 | `archive` | `src/`, `tests/` |
 | `skills` | `skills/` |
-| `build` | `Cargo.toml`, `flake.nix`, `justfile`, toolchain |
+| `build` | `Cargo.toml`, `flake.nix`, `justfile`, toolchain, `scripts/` |
+| `ci` | `.github/workflows/` |

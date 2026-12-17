@@ -1,0 +1,56 @@
+use crate::error::{ArchiveError, Result};
+use crate::text::sha256_hex;
+use std::path::{Path, PathBuf};
+
+#[derive(Debug, Clone)]
+pub struct Paths {
+    data: PathBuf,
+    archive: PathBuf,
+}
+
+impl Paths {
+    pub fn new(data: impl Into<PathBuf>, archive: impl Into<PathBuf>) -> Self {
+        Self {
+            data: data.into(),
+            archive: archive.into(),
+        }
+    }
+
+    pub fn from_env() -> Result<Self> {
+        let data = match std::env::var_os("AKASHA_DATA") {
+            Some(value) => absolute("AKASHA_DATA", PathBuf::from(value))?,
+            None => {
+                let home = std::env::var_os("HOME")
+                    .ok_or_else(|| ArchiveError::Configuration("HOME is not set".into()))?;
+                PathBuf::from(home).join(".local/share/akasha")
+            }
+        };
+        let archive = match std::env::var_os("AKASHA_ARCHIVE") {
+            Some(value) => absolute("AKASHA_ARCHIVE", PathBuf::from(value))?,
+            None => data.join("archive"),
+        };
+        Ok(Self::new(data, archive))
+    }
+
+    pub fn archive_dir(&self) -> &Path {
+        &self.archive
+    }
+
+    pub fn index_dir(&self) -> PathBuf {
+        let key = sha256_hex(self.archive.to_string_lossy().as_bytes());
+        self.data.join("archive-index").join(&key[..16])
+    }
+
+    pub(crate) fn metadata_dir(&self) -> PathBuf {
+        self.archive.join(".akasha")
+    }
+}
+
+fn absolute(name: &str, path: PathBuf) -> Result<PathBuf> {
+    if path.as_os_str().is_empty() || !path.is_absolute() {
+        return Err(ArchiveError::Configuration(format!(
+            "{name} must be an absolute directory"
+        )));
+    }
+    Ok(path)
+}

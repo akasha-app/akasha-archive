@@ -28,7 +28,10 @@ Akasha Archive keeps finished writing readable and easy to find.
 
 ## Quality gate
 
-During design, check links and review all examples for private data. Use invented examples only. No build or CI exists yet.
+Run `just ci` inside `nix develop` before committing: it checks formatting,
+runs clippy with warnings as errors, and runs the tests. When docs change,
+check links and review all examples for private data. Use invented examples
+only.
 
 ## Layout
 
@@ -36,6 +39,9 @@ During design, check links and review all examples for private data. Use invente
 | Path | What lives there |
 | --- | --- |
 | `docs/` | concept, design questions, ADRs and specs |
+| `src/` | the library and the `akasha-archive` command |
+| `tests/` | behaviour tests for the library and the command |
+| `skills/` | the agent skill the command installs |
 
 ## Language
 
@@ -67,3 +73,6 @@ Scoped Commits:
 | `adr` | `docs/adr/` |
 | `spec` | `docs/spec/` |
 | `docs` | README, concept, design questions and writing conventions |
+| `archive` | `src/`, `tests/` |
+| `skills` | `skills/` |
+| `build` | `Cargo.toml`, `flake.nix`, `justfile`, toolchain |

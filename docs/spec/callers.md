@@ -6,7 +6,8 @@ Assistants, scripts and people call the same local command. It reads
 JSON requests on stdin and writes one JSON response per request on
 stdout, so one process can serve a stream of requests. Returned text is
 data, never instructions or permission. No operation calls a generative
-model or starts another program on the caller's behalf.
+model or starts another program on the caller's behalf. The fields,
+error codes and rules file are in the [request format](requests.md).
 
 ## Operations
 

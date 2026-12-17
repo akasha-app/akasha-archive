@@ -87,5 +87,5 @@ Proposals cover
 [retrieval independent of Cortex](docs/adr/20261218-keep-retrieval-independent-of-cortex.md)
 and [a JSON command line for callers](docs/adr/20261218-serve-callers-through-a-json-command-line.md).
 The draft specifications describe [filing](docs/spec/collection.md),
-[search and discovery](docs/spec/discovery.md), [editing](docs/spec/editing.md)
-and [calling Archive](docs/spec/callers.md).
+[search and discovery](docs/spec/discovery.md), [editing](docs/spec/editing.md),
+[calling Archive](docs/spec/callers.md) and its [request format](docs/spec/requests.md).

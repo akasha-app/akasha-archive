@@ -139,7 +139,9 @@ Archive to observe every edit.
 Cortex. A subcommand reads one JSON object, or one object per line,
 from stdin. Request keys are kept for 30 days, long enough for an agent
 to retry after an interrupted session. No MCP wrapper until a host
-without a shell needs Archive.
+without a shell needs Archive. The first implementation settled the
+field names and error codes; the [request format](../spec/requests.md)
+describes them.
 
 ## What should the first version preserve?
 

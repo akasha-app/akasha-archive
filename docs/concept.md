@@ -35,6 +35,11 @@ to contribute one.
 
 ## Boundaries
 
+Archive is a tool an assistant can use. It never calls a language
+model. People and scripts have the same ability to look up topics,
+suggest connections and correct classifications. Archive applies
+local rules even when nobody supplies hints.
+
 Senses handles incoming material. Cortex supports agent recall. Archive
 keeps the document someone chose to preserve. Reading it should require
 neither component, a running service nor an Archive command.

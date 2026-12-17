@@ -16,6 +16,17 @@ The writer gets the actual path even if further organization fails.
 
 ## Organize without rewriting
 
+All operations work without model credentials, a local language model
+or an active assistant. Archive never sends records to a model.
+People, scripts and assistants can look up existing topics and aliases,
+search for documents and supply optional topics, tags or related
+documents at intake or later.
+
+Archive distinguishes caller suggestions from explicit decisions and
+rule matches. Suggestions alone cannot override a rejection. When no
+caller supplies context, known names, text rules and explicit links
+still contribute to discovery.
+
 Inferred tags and related documents appear automatically with their
 source. Readers can distinguish an authored link from a suggestion and
 see why a suggestion appeared. Only resolved explicit links count as
@@ -24,8 +35,8 @@ backlinks. A shared tag alone never asserts that one author cited another.
 A reader can confirm, reject or undo a classification or relationship.
 The choice survives refresh and index loss. Repeating organization
 with the same rules and unchanged inputs produces the same rule-based
-results without accumulating duplicates. A new analysis can replace
-earlier suggestions while preserving decisions.
+results without accumulating duplicates. Refresh recomputes rule
+matches while preserving explicit decisions.
 
 Once filed, a document stays where the reader placed or found it until
 someone accepts a move or moves it directly. Changing a title or
@@ -43,5 +54,6 @@ Archive uses `archive/` under the absolute directory named by
 `AKASHA_DATA`, defaulting to `~/.local/share/akasha` when unset.
 Moving the whole archive, including editorial metadata and local rules,
 preserves its records and choices. Readers can rebuild search, rule-based
-classifications and backlinks without access to the old index or an
-external model. Unconfirmed model suggestions may be lost.
+classifications and backlinks without access to the old index.
+Caller input needed to reproduce those results travels with the
+collection. Rebuilding never asks the caller to repeat its analysis.

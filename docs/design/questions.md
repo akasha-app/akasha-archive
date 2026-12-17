@@ -54,12 +54,15 @@ aliases, literal links and reproducible text rules. Let an authoring
 assistant supply context at intake. A mention of “Mercury” alone cannot
 distinguish a planet from a boat with that name.
 
-A semantic organizer could suggest a relation between “Red light” and
-a guide about night vision. It also introduces disclosure, cost and
-variation across runs. Keep such suggestions separate from confirmed
-facts. Leave provider, execution location and permission to send text
-outside the archive open. Saving and basic discovery should work
-without this integration.
+An assistant can search for “night vision”, inspect a matching guide
+and suggest it as related to “Red light”. Archive can show the source
+of that suggestion without treating it as a citation. The caller decides
+whether to use a model and what material to share with it.
+
+**Open question.** Which caller suggestions should immediately affect
+filing, and which should appear only as candidates? A topic supplied
+with new writing could guide its initial placement. A later suggestion
+about an existing record should leave its path alone.
 
 ## What should the first version preserve?
 

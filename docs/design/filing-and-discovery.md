@@ -46,11 +46,11 @@ Keep durable metadata and disposable indexes outside both trees.
 | Two names for one topic | Suggest a merge | On approval, retain both names for lookup and preserve document paths |
 
 Treat near spellings as suggestions. Two clubs can have similar names.
-A new label found only in prose can become a proposed topic during a
-later organizing pass. Without hints, known names or semantic analysis,
-a first note may remain in the inbox indefinitely. Full text and date
-still work. The cost of this approach is less automatic organization
-for unaided writers. An optional semantic pass could narrow that gap.
+Without hints or a matching rule, a first note may remain in the inbox
+indefinitely. Full text and any supplied date still work. A person can
+add a topic later. An assistant can also review inbox entries and
+propose a topic through the same operations. Archive never launches
+an assistant to perform that review.
 
 The assistant can discover and propose vocabulary. Archive owns the
 rules for applying it. A hint cannot override a prior exclusion. Topic

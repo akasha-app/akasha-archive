@@ -47,3 +47,8 @@ pages are proposals. Only one copy of each document needs editing.
 
 Start with the [concept](docs/concept.md) and
 [open decisions](docs/design/questions.md).
+
+Proposed decisions cover [one authoritative file](docs/adr/20261217-keep-one-authoritative-file-per-document.md)
+and [editorial choices](docs/adr/20261217-keep-editorial-choices-independent-of-inference.md).
+The draft specifications describe [discovery](docs/spec/collection.md)
+and [editing](docs/spec/editing.md).

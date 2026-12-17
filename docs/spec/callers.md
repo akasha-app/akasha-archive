@@ -62,9 +62,11 @@ asks Archive for one after the fact.
 A revision supplies either the whole new text or an exact passage and
 its replacement. The passage must occur exactly once in the version the
 caller read; a passage that is missing or occurs more than once fails
-and writes nothing. Archive keeps the document's identity and metadata
-whatever text the revision sends. Each revision has one of these
-outcomes:
+and writes nothing. Whatever text the revision sends, Archive keeps the
+document's identity, date, kind, topics and tags as they were; those
+change through Classify. Other front matter fields the revision leaves
+out are kept, and those it sends replace the old ones. Each revision
+has one of these outcomes:
 
 - **Applied.** Archive replaced the file. The response carries the new
   version.

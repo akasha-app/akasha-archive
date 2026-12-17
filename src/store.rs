@@ -4,6 +4,7 @@ use serde_json::Value;
 use std::path::Path;
 
 pub(crate) const RETRY_PERIOD_DAYS: i64 = 30;
+pub(crate) const PROPOSAL_PREFIX: &str = "proposal-";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Mark {
@@ -98,7 +99,10 @@ impl Store {
              CREATE TABLE IF NOT EXISTS replaced (doc TEXT PRIMARY KEY, text BLOB NOT NULL);
              CREATE TABLE IF NOT EXISTS proposals (
                  id INTEGER PRIMARY KEY AUTOINCREMENT, doc TEXT NOT NULL, text TEXT NOT NULL,
-                 created INTEGER NOT NULL);",
+                 created INTEGER NOT NULL);
+             CREATE TABLE IF NOT EXISTS locations (id TEXT PRIMARY KEY, path TEXT NOT NULL);
+             CREATE TABLE IF NOT EXISTS path_ids (path TEXT PRIMARY KEY, id TEXT NOT NULL);
+             CREATE TABLE IF NOT EXISTS retired (id TEXT PRIMARY KEY);",
         )?;
         Ok(Self { db })
     }
@@ -316,6 +320,92 @@ impl Store {
             "INSERT INTO proposals (doc, text, created) VALUES (?1, ?2, ?3)",
             params![doc, text, now],
         )?;
-        Ok(format!("p{}", self.db.last_insert_rowid()))
+        Ok(format!("{PROPOSAL_PREFIX}{}", self.db.last_insert_rowid()))
+    }
+
+    pub fn proposal(&self, id: &str) -> Result<Option<(String, String)>> {
+        let Some(number) = id
+            .strip_prefix(PROPOSAL_PREFIX)
+            .and_then(|n| n.parse::<i64>().ok())
+        else {
+            return Ok(None);
+        };
+        Ok(self
+            .db
+            .query_row(
+                "SELECT doc, text FROM proposals WHERE id = ?1",
+                [number],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?)
+    }
+
+    pub fn location(&self, id: &str) -> Result<Option<String>> {
+        Ok(self
+            .db
+            .query_row("SELECT path FROM locations WHERE id = ?1", [id], |row| {
+                row.get(0)
+            })
+            .optional()?)
+    }
+
+    pub fn set_location(&self, id: &str, path: &str) -> Result<()> {
+        self.db.execute(
+            "INSERT OR REPLACE INTO locations (id, path) VALUES (?1, ?2)",
+            [id, path],
+        )?;
+        Ok(())
+    }
+
+    pub fn path_id(&self, path: &str) -> Result<Option<String>> {
+        Ok(self
+            .db
+            .query_row("SELECT id FROM path_ids WHERE path = ?1", [path], |row| {
+                row.get(0)
+            })
+            .optional()?)
+    }
+
+    pub fn path_of_id(&self, id: &str) -> Result<Option<String>> {
+        Ok(self
+            .db
+            .query_row("SELECT path FROM path_ids WHERE id = ?1", [id], |row| {
+                row.get(0)
+            })
+            .optional()?)
+    }
+
+    pub fn set_path_id(&self, path: &str, id: &str) -> Result<()> {
+        self.db
+            .execute("DELETE FROM path_ids WHERE id = ?1", [id])?;
+        self.db.execute(
+            "INSERT OR REPLACE INTO path_ids (path, id) VALUES (?1, ?2)",
+            [path, id],
+        )?;
+        Ok(())
+    }
+
+    pub fn forget_identity(&self, id: &str) -> Result<()> {
+        self.db
+            .execute("DELETE FROM path_ids WHERE id = ?1", [id])?;
+        self.db
+            .execute("DELETE FROM locations WHERE id = ?1", [id])?;
+        self.db
+            .execute("INSERT OR IGNORE INTO retired (id) VALUES (?1)", [id])?;
+        Ok(())
+    }
+
+    pub fn path_ids(&self) -> Result<Vec<(String, String)>> {
+        let mut statement = self.db.prepare("SELECT path, id FROM path_ids")?;
+        let rows = statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    pub fn is_retired(&self, id: &str) -> Result<bool> {
+        Ok(self
+            .db
+            .query_row("SELECT 1 FROM retired WHERE id = ?1", [id], |_| Ok(()))
+            .optional()?
+            .is_some())
     }
 }

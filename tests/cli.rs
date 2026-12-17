@@ -122,3 +122,28 @@ fn install_skills_writes_the_skill_and_skips_identical_files() {
     assert!(!conflict.status.success());
     assert_eq!(std::fs::read_to_string(&skill).unwrap(), "edited");
 }
+
+#[test]
+fn a_response_arrives_before_stdin_closes() {
+    use std::io::{BufRead, BufReader};
+    let dir = tempfile::tempdir().unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_akasha-archive"))
+        .arg("status")
+        .env("AKASHA_DATA", dir.path())
+        .env_remove("AKASHA_ARCHIVE")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    stdin.write_all(b"{}\n").unwrap();
+    stdin.flush().unwrap();
+    let mut line = String::new();
+    BufReader::new(child.stdout.take().unwrap())
+        .read_line(&mut line)
+        .unwrap();
+    let response: Value = serde_json::from_str(&line).unwrap();
+    assert_eq!(response["retry_period_days"], 30);
+    drop(stdin);
+    assert!(child.wait().unwrap().success());
+}

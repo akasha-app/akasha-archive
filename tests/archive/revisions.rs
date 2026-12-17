@@ -164,3 +164,124 @@ fn a_revised_document_is_found_by_its_new_words_and_not_its_old_ones() {
     );
     assert!(references(&f.ok("search", json!({ "query": "dim red" }))).is_empty());
 }
+
+#[test]
+fn a_passage_revision_cannot_change_the_identity() {
+    let mut f = Fixture::new();
+    let saved = guide(&mut f);
+    let reference = saved["reference"].as_str().unwrap().to_string();
+    f.ok(
+        "revise",
+        json!({
+            "reference": reference,
+            "version": saved["version"],
+            "passage": { "old": reference, "new": "another" },
+        }),
+    );
+    f.ok("refresh", json!({}));
+    let read = f.ok("read", json!({ "reference": reference }));
+    assert!(
+        read["text"]
+            .as_str()
+            .unwrap()
+            .contains(&format!("akasha-id: {reference}"))
+    );
+}
+
+#[test]
+fn a_whole_text_revision_with_its_own_front_matter_keeps_the_existing_metadata() {
+    let mut f = Fixture::new();
+    let saved = f.save(
+        "k1",
+        "---\nauthor: Mina\n---\n# Frost\n\nCold.\n",
+        json!({ "date": "2026-12-12", "kind": "diary" }),
+    );
+    f.ok(
+        "revise",
+        json!({
+            "reference": saved["reference"],
+            "version": saved["version"],
+            "text": "---\ntitle: Frost\n---\n# Frost\n\nColder.\n",
+        }),
+    );
+    let read = f.ok("read", json!({ "reference": saved["reference"] }));
+    let text = read["text"].as_str().unwrap();
+    assert!(text.contains("author: Mina"), "{text}");
+    assert!(text.contains("title: Frost"), "{text}");
+    assert!(text.contains("Colder."), "{text}");
+    assert_eq!(read["classification"]["date"]["value"], "2026-12-12");
+    assert_eq!(read["classification"]["kind"]["value"], "diary");
+}
+
+#[test]
+fn a_stale_proposal_can_be_read_by_the_reference_returned() {
+    let mut f = Fixture::new();
+    let saved = guide(&mut f);
+    let path = saved["path"].as_str().unwrap().to_string();
+    std::fs::write(&path, f.read_file(&saved).replace("Keep", "Hold")).unwrap();
+    let stale = f.ok(
+        "revise",
+        json!({
+            "reference": saved["reference"],
+            "version": saved["version"],
+            "text": "# Field guide\n\nMine.\n",
+        }),
+    );
+    let proposal = f.ok("read", json!({ "reference": stale["proposal"] }));
+    assert_eq!(proposal["document"], saved["reference"]);
+    assert!(proposal["text"].as_str().unwrap().contains("Mine."));
+}
+
+#[test]
+fn revising_to_empty_text_keeps_the_identity_and_metadata() {
+    let mut f = Fixture::new();
+    let saved = f.save("k1", "# Note\n\nBody.\n", json!({ "date": "2026-12-12" }));
+    let revised = f.ok(
+        "revise",
+        json!({ "reference": saved["reference"], "version": saved["version"], "text": "" }),
+    );
+    assert_eq!(revised["outcome"], "applied");
+    let read = f.ok("read", json!({ "reference": saved["reference"] }));
+    assert_eq!(read["classification"]["date"]["value"], "2026-12-12");
+}
+
+#[test]
+fn a_body_revision_keeps_metadata_that_spans_several_lines() {
+    let mut f = Fixture::new();
+    let saved = f.save(
+        "k1",
+        "---\nauthor:\n  name: Mina\nsummary: |\n  Important context\n---\n# Note\n\nBody.\n",
+        json!({}),
+    );
+    f.ok(
+        "revise",
+        json!({ "reference": saved["reference"], "version": saved["version"], "text": "# New body\n" }),
+    );
+    let text = f.read_file(&saved);
+    assert!(text.contains("author:\n  name: Mina\n"), "{text}");
+    assert!(text.contains("summary: |\n  Important context\n"), "{text}");
+    assert!(text.ends_with("---\n# New body\n"), "{text}");
+}
+
+#[test]
+fn a_revision_cannot_add_classification_the_document_did_not_have() {
+    let mut f = Fixture::new();
+    let saved = f.save("k1", "# Note\n\nBody.\n", json!({}));
+    f.ok(
+        "revise",
+        json!({
+            "reference": saved["reference"],
+            "version": saved["version"],
+            "text": "---\ndate: 2026-12-01\nkind: diary\ntags: [injected]\n---\n# Note\n\nBody.\n",
+        }),
+    );
+    let read = f.ok("read", json!({ "reference": saved["reference"] }));
+    assert!(read["classification"]["date"].is_null());
+    assert!(read["classification"]["kind"].is_null());
+    assert!(
+        read["classification"]["tags"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+}

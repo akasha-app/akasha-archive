@@ -1,6 +1,6 @@
 use akasha_archive::{Archive, ArchiveError, Paths};
 use serde_json::{Deserializer, Value};
-use std::io::{BufWriter, Read, Write};
+use std::io::{BufReader, BufWriter, Write};
 use std::path::Path;
 use std::process::ExitCode;
 
@@ -74,28 +74,24 @@ fn serve(op: &str) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let mut input = String::new();
-    if let Err(error) = std::io::stdin().read_to_string(&mut input) {
-        let _ = writeln!(out, "{}", ArchiveError::from(error).to_response());
-        return ExitCode::FAILURE;
-    }
     let mut failed = false;
-    let mut requests = Deserializer::from_str(&input)
-        .into_iter::<Value>()
-        .peekable();
-    if requests.peek().is_none() {
-        requests = Deserializer::from_str("{}").into_iter::<Value>().peekable();
-    }
-    for request in requests {
+    let mut answered = false;
+    let stdin = BufReader::new(std::io::stdin().lock());
+    for request in Deserializer::from_reader(stdin).into_iter::<Value>() {
+        answered = true;
         let response = match request {
             Ok(request) => archive.handle(op, request),
             Err(error) => {
                 failed = true;
-                let broken = ArchiveError::Malformed(format!(
-                    "the request stream broke at line {}, column {}",
-                    error.line(),
-                    error.column()
-                ));
+                let broken = if error.is_io() {
+                    ArchiveError::Io(std::io::Error::other("reading the requests failed"))
+                } else {
+                    ArchiveError::Malformed(format!(
+                        "the request stream broke at line {}, column {}",
+                        error.line(),
+                        error.column()
+                    ))
+                };
                 let _ = writeln!(out, "{}", broken.to_response());
                 break;
             }
@@ -107,6 +103,11 @@ fn serve(op: &str) -> ExitCode {
         {
             return ExitCode::FAILURE;
         }
+    }
+    if !answered {
+        let response = archive.handle(op, Value::Object(Default::default()));
+        failed |= response.get("error").is_some();
+        let _ = writeln!(out, "{response}");
     }
     let _ = out.flush();
     if failed {

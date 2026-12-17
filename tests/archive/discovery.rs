@@ -300,3 +300,23 @@ fn looking_up_candidates_never_changes_editorial_state() {
     let after = f.ok("read", json!({ "reference": e.guide["reference"] }));
     assert_eq!(before["classification"], after["classification"]);
 }
+
+#[test]
+fn a_link_to_a_copy_awaiting_review_is_listed_as_unresolved() {
+    let mut f = Fixture::new();
+    let saved = f.save("n", "# Note\n\nBody.\n", json!({}));
+    std::fs::copy(
+        saved["path"].as_str().unwrap(),
+        f.root().join("Inbox/Copy.md"),
+    )
+    .unwrap();
+    f.ok("refresh", json!({}));
+    let index = f.save(
+        "i",
+        "# Index\n\n[copy](Copy.md)\n",
+        json!({ "destination": "Inbox/Index.md" }),
+    );
+    assert_eq!(index["unresolved_links"], json!(["Copy.md"]));
+    let related = f.ok("related", json!({ "reference": index["reference"] }));
+    assert_eq!(related["unresolved"], json!(["Copy.md"]));
+}

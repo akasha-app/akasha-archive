@@ -2,7 +2,7 @@ use crate::error::{ArchiveError, Result};
 use crate::index::{Doc, Hit, Index};
 use crate::paths::Paths;
 use crate::rules::{Classification, Rules, Vocabulary};
-use crate::store::{Mark, PairState, RETRY_PERIOD_DAYS, Receipt, Store};
+use crate::store::{Mark, PROPOSAL_PREFIX, PairState, RETRY_PERIOD_DAYS, Receipt, Store};
 use crate::text::{self, ID_FIELD, normalize, sha256_hex};
 use crate::time::{now_seconds, rfc3339};
 use serde_json::{Map, Value, json};
@@ -116,11 +116,29 @@ fn derived_id(path: &str) -> String {
     format!("p{}", &sha256_hex(path.as_bytes())[..24])
 }
 
-fn identity(bytes: &[u8], path: &str) -> String {
+fn written_identity(bytes: &[u8]) -> Option<String> {
     let source = String::from_utf8_lossy(bytes);
-    text::field(text::parse(&source).front, ID_FIELD)
-        .filter(|id| !id.is_empty())
-        .unwrap_or_else(|| derived_id(path))
+    text::field(text::parse(&source).front, ID_FIELD).filter(|id| !id.is_empty())
+}
+
+const PROTECTED_FIELDS: [&str; 5] = [ID_FIELD, "date", "kind", "topics", "tags"];
+
+fn keep_metadata(current: &str, revised: &str) -> String {
+    let existing = text::blocks(text::parse(current).front);
+    let proposed = text::blocks(text::parse(revised).front);
+    let mut kept: Vec<(&str, Option<String>)> = existing
+        .iter()
+        .filter(|(key, _)| {
+            PROTECTED_FIELDS.contains(&key.as_str()) || !proposed.iter().any(|(k, _)| k == key)
+        })
+        .map(|(key, block)| (key.as_str(), Some(block.clone())))
+        .collect();
+    for key in PROTECTED_FIELDS {
+        if !existing.iter().any(|(k, _)| k == key) {
+            kept.push((key, None));
+        }
+    }
+    text::with_blocks(revised, &kept)
 }
 
 fn relative_destination(value: &str) -> Result<PathBuf> {
@@ -129,10 +147,14 @@ fn relative_destination(value: &str) -> Result<PathBuf> {
     for component in Path::new(value).components() {
         match component {
             Component::Normal(part) => {
-                if part.to_string_lossy().starts_with('.') {
+                let part_text = part.to_string_lossy();
+                if part_text.starts_with('.') {
                     return Err(ArchiveError::InvalidDestination(
                         "hidden folders hold Archive's own data".into(),
                     ));
+                }
+                if part_text.contains('\\') {
+                    return Err(invalid());
                 }
                 path.push(part);
             }
@@ -146,20 +168,63 @@ fn relative_destination(value: &str) -> Result<PathBuf> {
     Ok(path)
 }
 
+fn markdown_file(path: &Path) -> Result<()> {
+    let is_markdown = path
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("md"));
+    if is_markdown {
+        Ok(())
+    } else {
+        Err(ArchiveError::InvalidDestination(
+            "Archive keeps Markdown files ending in .md".into(),
+        ))
+    }
+}
+
+fn inside_archive(root: &Path, relative: &Path) -> Result<()> {
+    let mut walked = root.to_path_buf();
+    for part in relative.parent().into_iter().flat_map(Path::components) {
+        walked.push(part);
+        if std::fs::symlink_metadata(&walked).is_ok_and(|m| m.file_type().is_symlink()) {
+            return Err(ArchiveError::InvalidDestination(
+                "a folder on the way is a link that may leave the archive".into(),
+            ));
+        }
+    }
+    Ok(())
+}
+
 fn slash(path: &Path) -> String {
     path.to_string_lossy().replace('\\', "/")
 }
 
-fn write_atomically(path: &Path, bytes: &[u8]) -> Result<()> {
+fn stage(path: &Path, bytes: &[u8]) -> Result<PathBuf> {
     let dir = path.parent().unwrap_or(Path::new("."));
     std::fs::create_dir_all(dir)?;
     let temp = dir.join(format!(".akasha-write-{}", new_id()?));
     std::fs::write(&temp, bytes)?;
-    if let Err(e) = std::fs::rename(&temp, path) {
-        let _ = std::fs::remove_file(&temp);
+    Ok(temp)
+}
+
+fn restore(backup: &Path, path: &Path) {
+    if std::fs::hard_link(backup, path).is_ok() {
+        let _ = std::fs::remove_file(backup);
+    } else if !path.exists() {
+        let _ = std::fs::rename(backup, path);
+    }
+}
+
+fn commit_staged(temp: &Path, path: &Path) -> Result<()> {
+    if let Err(e) = std::fs::rename(temp, path) {
+        let _ = std::fs::remove_file(temp);
         return Err(e.into());
     }
     Ok(())
+}
+
+fn write_atomically(path: &Path, bytes: &[u8]) -> Result<()> {
+    let temp = stage(path, bytes)?;
+    commit_staged(&temp, path)
 }
 
 fn with_stem_suffix(path: &Path, n: usize) -> PathBuf {
@@ -315,6 +380,17 @@ impl Archive {
             Receipt::Reused => Err(ArchiveError::KeyReused),
             Receipt::Repeat(mut response) => {
                 response["repeat"] = json!(true);
+                if response.get("remaining").is_some() {
+                    self.scan()?;
+                    if let Some(id) = response["reference"].as_str().map(str::to_string)
+                        && self.index.doc(&id)?.is_some()
+                    {
+                        response.as_object_mut().map(|r| r.remove("remaining"));
+                        response["unresolved_links"] = json!(self.unresolved(&id)?);
+                        self.store
+                            .keep_receipt(&key, &input, &response, now_seconds())?;
+                    }
+                }
                 if let Some(id) = response["reference"].as_str()
                     && let Some(doc) = self.index.doc(id)?
                 {
@@ -380,9 +456,45 @@ impl Archive {
         Err(ArchiveError::malformed("reference or path is required"))
     }
 
+    fn identity(&self, bytes: &[u8], path: &str) -> Result<Option<String>> {
+        match written_identity(bytes) {
+            Some(id) => Ok(Some(id)),
+            None => self.store.path_id(path),
+        }
+    }
+
+    fn assign_identity(&self, path: &str) -> Result<String> {
+        let candidate = derived_id(path);
+        let elsewhere = |found: Option<String>| found.is_some_and(|p| p != path);
+        let taken = elsewhere(self.store.location(&candidate)?)
+            || elsewhere(self.store.path_of_id(&candidate)?)
+            || elsewhere(self.index.doc(&candidate)?.map(|d| d.path))
+            || self.store.is_retired(&candidate)?
+            || self.index.is_removed(&candidate)?;
+        let id = if taken {
+            format!("p{}", &new_id()?[..24])
+        } else {
+            candidate
+        };
+        self.store.set_path_id(path, &id)?;
+        Ok(id)
+    }
+
+    fn put(&self, id: &str, path: &str, bytes: &[u8]) -> Result<()> {
+        self.store.set_location(id, path)?;
+        self.index.put(id, path, bytes)
+    }
+
+    fn holds(&self, doc: &Doc) -> bool {
+        std::fs::read(self.paths.archive_dir().join(&doc.path))
+            .ok()
+            .and_then(|bytes| self.identity(&bytes, &doc.path).ok().flatten())
+            .is_some_and(|found| found == doc.id)
+    }
+
     fn doc_by_id(&mut self, id: &str) -> Result<Doc> {
         if let Some(doc) = self.index.doc(id)? {
-            if self.paths.archive_dir().join(&doc.path).exists() {
+            if self.holds(&doc) {
                 return Ok(doc);
             }
             self.scan()?;
@@ -404,18 +516,36 @@ impl Archive {
         })
     }
 
+    fn resolves(&self, target: Option<&str>) -> Result<bool> {
+        let Some(target) = target else {
+            return Ok(false);
+        };
+        if !self.paths.archive_dir().join(target).exists() {
+            return Ok(false);
+        }
+        if markdown_file(Path::new(target)).is_err() {
+            return Ok(true);
+        }
+        Ok(self.index.doc_at(target)?.is_some())
+    }
+
     fn unresolved(&self, id: &str) -> Result<Vec<String>> {
-        Ok(self
-            .index
-            .links_from(id)?
-            .into_iter()
-            .filter(|link| {
-                link.target
-                    .as_ref()
-                    .is_none_or(|t| !self.paths.archive_dir().join(t).exists())
-            })
-            .map(|link| link.raw)
-            .collect())
+        let mut found = Vec::new();
+        for link in self.index.links_from(id)? {
+            if !self.resolves(link.target.as_deref())? {
+                found.push(link.raw);
+            }
+        }
+        Ok(found)
+    }
+
+    fn finish_indexing(&self, id: &str, path: &str, bytes: &[u8], response: &mut Value) {
+        match self.put(id, path, bytes).and_then(|()| self.unresolved(id)) {
+            Ok(unresolved) => response["unresolved_links"] = json!(unresolved),
+            Err(error) => {
+                response["remaining"] = json!([{ "step": "index", "code": error.code() }]);
+            }
+        }
     }
 
     fn save(&mut self, request: &Request) -> Result<Value> {
@@ -426,10 +556,15 @@ impl Archive {
         let tags = request.strings("tags")?;
         let related = request.strings("related")?;
         let id = new_id()?;
-        let content = text::with_fields(
-            source,
-            &[(ID_FIELD, Some(&id)), ("date", date), ("kind", kind)],
-        );
+        let hints: Vec<(&str, Option<&str>)> = [
+            (ID_FIELD, Some(id.as_str())),
+            ("date", date),
+            ("kind", kind),
+        ]
+        .into_iter()
+        .filter(|(_, value)| value.is_some())
+        .collect();
+        let content = text::with_fields(source, &hints);
         let title = match request.str("title")? {
             Some(title) => title.to_string(),
             None => {
@@ -446,6 +581,7 @@ impl Archive {
                 if destination.ends_with('/') {
                     path.join(&name)
                 } else {
+                    markdown_file(&path)?;
                     path
                 }
             }
@@ -461,6 +597,7 @@ impl Archive {
             },
         };
         let root = self.paths.archive_dir().to_path_buf();
+        inside_archive(&root, &wanted)?;
         let mut relative = wanted.clone();
         let mut n = 2;
         while root.join(&relative).exists() {
@@ -469,8 +606,6 @@ impl Archive {
         }
         let relative = slash(&relative);
         let bytes = content.into_bytes();
-        write_atomically(&root.join(&relative), &bytes)?;
-        self.index.put(&id, &relative, &bytes)?;
         for topic in &topics {
             self.store.mark(&id, "topics", topic, Mark::Caller)?;
         }
@@ -483,17 +618,29 @@ impl Archive {
                     .set_pair(&id, other, Some(PairState::Suggested))?;
             }
         }
-        Ok(json!({
+        write_atomically(&root.join(&relative), &bytes)?;
+        let mut response = json!({
             "reference": id,
             "path": self.absolute(&relative),
             "relative_path": relative,
             "version": sha256_hex(&bytes),
-            "unresolved_links": self.unresolved(&id)?,
+            "unresolved_links": [],
             "repeat": false,
-        }))
+        });
+        self.finish_indexing(&id, &relative, &bytes, &mut response);
+        Ok(response)
     }
 
     fn read(&mut self, request: &Request) -> Result<Value> {
+        if let Some(reference) = request.str("reference")?
+            && reference.starts_with(PROPOSAL_PREFIX)
+        {
+            let (document, text) = self
+                .store
+                .proposal(reference)?
+                .ok_or(ArchiveError::UnknownReference)?;
+            return Ok(json!({ "reference": reference, "document": document, "text": text }));
+        }
         let doc = self.resolve(request)?;
         let bytes = self.current_bytes(&doc)?;
         let vocabulary = self.vocabulary_now()?;
@@ -520,18 +667,7 @@ impl Archive {
         let current = self.current_bytes(&doc)?;
         let current_text = String::from_utf8_lossy(&current).into_owned();
         let revised = match (request.str("text")?, request.0.get("passage")) {
-            (Some(new_text), None) => {
-                let parsed = text::parse(new_text);
-                let base = if parsed.front.is_some() {
-                    new_text.to_string()
-                } else {
-                    match text::parse(&current_text).front {
-                        Some(front) => format!("---\n{front}---\n{new_text}"),
-                        None => new_text.to_string(),
-                    }
-                };
-                text::with_fields(&base, &[(ID_FIELD, Some(&doc.id))])
-            }
+            (Some(new_text), None) => Some(new_text.to_string()),
             (None, Some(passage)) => {
                 let passage = Request::new(passage.clone())?;
                 let old = passage.required("old")?;
@@ -543,53 +679,86 @@ impl Archive {
                     0 if sha256_hex(&current) == version => {
                         return Err(ArchiveError::PassageMissing);
                     }
-                    1 => current_text.replacen(old, new, 1),
+                    1 => Some(current_text.replacen(old, new, 1)),
                     n if n > 1 && sha256_hex(&current) == version => {
                         return Err(ArchiveError::PassageNotUnique);
                     }
-                    _ => String::new(),
+                    _ => None,
                 }
             }
             _ => return Err(ArchiveError::malformed("give either text or passage")),
         };
+        let revised = revised.map(|revised| keep_metadata(&current_text, &revised));
         let now = now_seconds();
-        let proposal_text = if revised.is_empty() {
-            serde_json::to_string(request.0.get("passage").unwrap_or(&Value::Null))
-                .unwrap_or_default()
-        } else {
-            revised.clone()
+        let proposal_text = match &revised {
+            Some(revised) => revised.clone(),
+            None => serde_json::to_string(request.0.get("passage").unwrap_or(&Value::Null))
+                .unwrap_or_default(),
         };
-        if sha256_hex(&current) != version {
-            let proposal = self.store.keep_proposal(&doc.id, &proposal_text, now)?;
-            return Ok(json!({
-                "outcome": "stale",
-                "reference": doc.id,
-                "current_version": sha256_hex(&current),
-                "proposal": proposal,
-            }));
-        }
+        let revised = match revised {
+            Some(revised) if sha256_hex(&current) == version => revised,
+            _ => {
+                let proposal = self.store.keep_proposal(&doc.id, &proposal_text, now)?;
+                return Ok(json!({
+                    "outcome": "stale",
+                    "reference": doc.id,
+                    "current_version": sha256_hex(&current),
+                    "proposal": proposal,
+                }));
+            }
+        };
         let path = self.paths.archive_dir().join(&doc.path);
-        if std::fs::read(&path)? != current {
-            let proposal = self.store.keep_proposal(&doc.id, &proposal_text, now)?;
-            return Ok(json!({
+        let bytes = revised.into_bytes();
+        let staged = stage(&path, &bytes)?;
+        let kept_separately = |archive: &Self| -> Result<Value> {
+            let _ = std::fs::remove_file(&staged);
+            let proposal = archive.store.keep_proposal(&doc.id, &proposal_text, now)?;
+            Ok(json!({
                 "outcome": "kept_separately",
                 "reference": doc.id,
                 "proposal": proposal,
-            }));
+            }))
+        };
+        let backup = path.with_file_name(format!(".akasha-replaced-{}", new_id()?));
+        if std::fs::rename(&path, &backup).is_err() {
+            return kept_separately(self);
         }
-        self.store.keep_replaced(&doc.id, &current)?;
-        let bytes = revised.into_bytes();
-        write_atomically(&path, &bytes)?;
-        self.index.put(&doc.id, &doc.path, &bytes)?;
-        Ok(json!({
+        let replaced = std::fs::read(&backup).unwrap_or_default();
+        if replaced != current {
+            restore(&backup, &path);
+            return kept_separately(self);
+        }
+        if let Err(error) = self.store.keep_replaced(&doc.id, &replaced) {
+            restore(&backup, &path);
+            let _ = std::fs::remove_file(&staged);
+            return Err(error);
+        }
+        // A link, unlike a rename, fails when another program created the
+        // file again after the old one was moved aside, so its write stands.
+        // No rename fallback when the link fails for another reason: a
+        // rename would overwrite a write made in that instant.
+        if let Err(error) = std::fs::hard_link(&staged, &path) {
+            let taken = error.kind() == std::io::ErrorKind::AlreadyExists || path.exists();
+            if taken {
+                let _ = std::fs::remove_file(&backup);
+            } else {
+                restore(&backup, &path);
+            }
+            return kept_separately(self);
+        }
+        let _ = std::fs::remove_file(&staged);
+        let _ = std::fs::remove_file(&backup);
+        let mut response = json!({
             "outcome": "applied",
             "reference": doc.id,
             "path": self.absolute(&doc.path),
             "relative_path": doc.path,
             "version": sha256_hex(&bytes),
-            "unresolved_links": self.unresolved(&doc.id)?,
+            "unresolved_links": [],
             "repeat": false,
-        }))
+        });
+        self.finish_indexing(&doc.id, &doc.path, &bytes, &mut response);
+        Ok(response)
     }
 
     fn classify(&mut self, request: &Request) -> Result<Value> {
@@ -765,7 +934,7 @@ impl Archive {
         let bytes = text::with_fields(&String::from_utf8_lossy(&current), &[(ID_FIELD, Some(&id))])
             .into_bytes();
         write_atomically(&path, &bytes)?;
-        self.index.put(&id, &copy, &bytes)?;
+        self.put(&id, &copy, &bytes)?;
         self.index.clear_ambiguous(&copy)?;
         Ok(json!({
             "decided": verdict,
@@ -782,6 +951,8 @@ impl Archive {
         if destination.ends_with('/') {
             target.push(Path::new(&doc.path).file_name().unwrap_or_default());
         }
+        markdown_file(&target)?;
+        inside_archive(self.paths.archive_dir(), &target)?;
         let target = slash(&target);
         let root = self.paths.archive_dir().to_path_buf();
         if target != doc.path && root.join(&target).exists() {
@@ -827,7 +998,10 @@ impl Archive {
                 ));
             }
             std::fs::rename(root.join(&doc.path), &to)?;
-            self.index.put(&doc.id, &target, &current)?;
+            if written_identity(&current).is_none() {
+                self.store.set_path_id(&target, &doc.id)?;
+            }
+            self.put(&doc.id, &target, &current)?;
         }
         Ok(json!({
             "moved": true,
@@ -1050,7 +1224,7 @@ impl Archive {
         let mut unresolved = Vec::new();
         for link in self.index.links_from(&doc.id)? {
             match link.target.as_deref() {
-                Some(target) if self.paths.archive_dir().join(target).exists() => {
+                Some(target) if self.resolves(Some(target))? => {
                     if let Some(d) = self.index.doc_at(target)? {
                         links.push(entry(&d));
                     }
@@ -1201,10 +1375,11 @@ impl Archive {
         files.sort_by(|a, b| a.0.cmp(&b.0));
         let mut by_id: BTreeMap<String, Vec<(String, Vec<u8>)>> = BTreeMap::new();
         for (path, bytes) in files {
-            by_id
-                .entry(identity(&bytes, &path))
-                .or_default()
-                .push((path, bytes));
+            let id = match self.identity(&bytes, &path)? {
+                Some(id) => id,
+                None => self.assign_identity(&path)?,
+            };
+            by_id.entry(id).or_default().push((path, bytes));
         }
         let indexed: HashMap<String, Doc> = self
             .index
@@ -1215,8 +1390,12 @@ impl Archive {
         let mut ambiguous = Vec::new();
         for (id, mut copies) in by_id.iter().map(|(k, v)| (k.clone(), v.clone())) {
             let known = indexed.get(&id);
-            let original = known
-                .and_then(|d| copies.iter().position(|(p, _)| *p == d.path))
+            let last_path = match known {
+                Some(doc) => Some(doc.path.clone()),
+                None => self.store.location(&id)?,
+            };
+            let original = last_path
+                .and_then(|last| copies.iter().position(|(p, _)| *p == last))
                 .unwrap_or(0);
             let (path, bytes) = copies.remove(original);
             for (copy, _) in copies {
@@ -1227,29 +1406,38 @@ impl Archive {
             let entry = json!({ "relative_path": path, "reference": id });
             match known {
                 None => {
-                    self.index.put(&id, &path, &bytes)?;
+                    self.put(&id, &path, &bytes)?;
                     scan.added.push(entry);
                 }
                 Some(doc) if doc.path != path => {
-                    self.index.put(&id, &path, &bytes)?;
+                    self.put(&id, &path, &bytes)?;
                     scan.moved.push(entry);
                 }
                 Some(doc) if doc.version != sha256_hex(&bytes) => {
-                    self.index.put(&id, &path, &bytes)?;
+                    self.put(&id, &path, &bytes)?;
                     scan.changed.push(entry);
                 }
                 Some(_) => {}
             }
         }
+        let hidden = |path: &str| {
+            unreadable_files.contains(path)
+                || unreadable_dirs
+                    .iter()
+                    .any(|d| d.is_empty() || path.starts_with(&format!("{d}/")))
+        };
+        for (path, id) in self.store.path_ids()? {
+            if !by_id.contains_key(&id) && !indexed.contains_key(&id) && !hidden(&path) {
+                self.store.forget_identity(&id)?;
+            }
+        }
         for (id, doc) in &indexed {
-            if by_id.contains_key(id) || unreadable_files.contains(&doc.path) {
+            if by_id.contains_key(id) {
                 continue;
             }
-            let hidden = unreadable_dirs
-                .iter()
-                .any(|d| d.is_empty() || doc.path.starts_with(&format!("{d}/")));
-            if !hidden {
+            if !hidden(&doc.path) {
                 self.index.remove(id, &doc.path)?;
+                self.store.forget_identity(id)?;
                 scan.removed
                     .push(json!({ "relative_path": doc.path, "reference": id }));
             }

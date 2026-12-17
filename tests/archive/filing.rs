@@ -170,3 +170,69 @@ fn saved_text_is_searchable_when_the_call_returns() {
         vec![saved["reference"].as_str().unwrap()]
     );
 }
+
+#[test]
+fn a_destination_whose_name_holds_a_backslash_is_refused() {
+    let mut f = Fixture::new();
+    let code = f.error_code(
+        "save",
+        json!({ "key": "k1", "text": "x", "destination": "x\\..\\..\\Outside.md" }),
+    );
+    assert_eq!(code, "invalid_destination");
+    assert!(!f.dir.path().join("data/Outside.md").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_destination_through_a_link_that_leaves_the_archive_is_refused() {
+    let mut f = Fixture::new();
+    let outside = f.dir.path().join("outside");
+    std::fs::create_dir_all(&outside).unwrap();
+    std::fs::create_dir_all(f.root()).unwrap();
+    std::os::unix::fs::symlink(&outside, f.root().join("portal")).unwrap();
+    let code = f.error_code(
+        "save",
+        json!({ "key": "k1", "text": "x", "destination": "portal/Outside.md" }),
+    );
+    assert_eq!(code, "invalid_destination");
+    assert!(!outside.join("Outside.md").exists());
+}
+
+#[test]
+fn a_destination_that_is_not_markdown_is_refused() {
+    let mut f = Fixture::new();
+    let code = f.error_code(
+        "save",
+        json!({ "key": "k1", "text": "x", "destination": "Notes/Note.txt" }),
+    );
+    assert_eq!(code, "invalid_destination");
+}
+
+#[test]
+fn saving_keeps_the_date_and_kind_the_writer_put_in_the_front_matter() {
+    let mut f = Fixture::new();
+    let saved = f.save(
+        "k1",
+        "---\ndate: 2026-12-12\nkind: diary\n---\n# Frost\n\nCold.\n",
+        json!({}),
+    );
+    let read = f.ok("read", json!({ "reference": saved["reference"] }));
+    assert_eq!(read["classification"]["date"]["value"], "2026-12-12");
+    assert_eq!(read["classification"]["kind"]["value"], "diary");
+}
+
+#[test]
+fn reading_by_reference_follows_the_document_when_another_file_takes_its_old_path() {
+    let mut f = Fixture::new();
+    let saved = f.save("k1", "# Note\n\nFirst body.\n", json!({}));
+    std::fs::create_dir_all(f.root().join("Elsewhere")).unwrap();
+    std::fs::rename(
+        saved["path"].as_str().unwrap(),
+        f.root().join("Elsewhere/Note.md"),
+    )
+    .unwrap();
+    std::fs::write(saved["path"].as_str().unwrap(), "# Other\n\nSecond body.\n").unwrap();
+    let read = f.ok("read", json!({ "reference": saved["reference"] }));
+    assert_eq!(read["relative_path"], "Elsewhere/Note.md");
+    assert!(read["text"].as_str().unwrap().contains("First body."));
+}

@@ -122,6 +122,41 @@ pub(crate) fn field(front: Option<&str>, key: &str) -> Option<String> {
     })
 }
 
+struct Entry {
+    key: Option<String>,
+    lines: Vec<String>,
+}
+
+fn top_key(line: &str) -> Option<String> {
+    if line.starts_with([' ', '\t', '-', '#']) {
+        return None;
+    }
+    let (key, _) = line.split_once(':')?;
+    let key = key.trim();
+    (!key.is_empty()).then(|| key.to_string())
+}
+
+fn entries(front: Option<&str>) -> Vec<Entry> {
+    let mut found: Vec<Entry> = Vec::new();
+    for line in front.unwrap_or_default().lines() {
+        match (top_key(line), found.last_mut()) {
+            (None, Some(entry)) => entry.lines.push(line.to_string()),
+            (key, _) => found.push(Entry {
+                key,
+                lines: vec![line.to_string()],
+            }),
+        }
+    }
+    found
+}
+
+pub(crate) fn blocks(front: Option<&str>) -> Vec<(String, String)> {
+    entries(front)
+        .into_iter()
+        .filter_map(|entry| Some((entry.key?, entry.lines.join("\n"))))
+        .collect()
+}
+
 pub(crate) fn list_field(front: Option<&str>, key: &str) -> Vec<String> {
     field(front, key)
         .map(|value| {
@@ -145,26 +180,29 @@ fn unquote(value: &str) -> &str {
 }
 
 pub(crate) fn with_fields(text: &str, fields: &[(&str, Option<&str>)]) -> String {
+    let edits: Vec<(&str, Option<String>)> = fields
+        .iter()
+        .map(|(key, value)| (*key, value.map(|v| format!("{key}: {v}"))))
+        .collect();
+    with_blocks(text, &edits)
+}
+
+pub(crate) fn with_blocks(text: &str, edits: &[(&str, Option<String>)]) -> String {
     let parsed = parse(text);
-    let mut lines: Vec<String> = parsed
-        .front
-        .map(|front| front.lines().map(str::to_string).collect())
-        .unwrap_or_default();
+    let mut kept = entries(parsed.front);
     let mut inserted = Vec::new();
-    for (key, value) in fields {
-        let position = lines
-            .iter()
-            .position(|line| line.split_once(':').is_some_and(|(k, _)| k.trim() == *key));
-        match (position, value) {
-            (Some(i), Some(v)) => lines[i] = format!("{key}: {v}"),
+    for (key, block) in edits {
+        let position = kept.iter().position(|e| e.key.as_deref() == Some(*key));
+        match (position, block) {
+            (Some(i), Some(block)) => kept[i].lines = vec![block.clone()],
             (Some(i), None) => {
-                lines.remove(i);
+                kept.remove(i);
             }
-            (None, Some(v)) => inserted.push(format!("{key}: {v}")),
+            (None, Some(block)) => inserted.push(block.clone()),
             (None, None) => {}
         }
     }
-    inserted.extend(lines);
+    inserted.extend(kept.into_iter().flat_map(|e| e.lines));
     if inserted.is_empty() {
         return parsed.body.to_string();
     }
@@ -375,6 +413,27 @@ mod tests {
             with_fields("---\na: 1\n---\nBody\n", &[("a", None)]),
             "Body\n"
         );
+    }
+
+    #[test]
+    fn blocks_keep_continuation_lines_with_their_key() {
+        assert_eq!(
+            blocks(Some("a: 1\ntags:\n  - x\nb: two words\n")),
+            vec![
+                ("a".to_string(), "a: 1".to_string()),
+                ("tags".to_string(), "tags:\n  - x".to_string()),
+                ("b".to_string(), "b: two words".to_string()),
+            ]
+        );
+    }
+
+    #[test]
+    fn replacing_a_field_replaces_its_continuation_lines_too() {
+        let text = with_fields(
+            "---\ntags:\n  - x\nb: 1\n---\nBody\n",
+            &[("tags", Some("[y]"))],
+        );
+        assert_eq!(text, "---\ntags: [y]\nb: 1\n---\nBody\n");
     }
 
     #[test]

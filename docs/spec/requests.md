@@ -48,7 +48,7 @@ Dates are `YYYY-MM-DD`. A request field Archive does not know is ignored.
 | Operation | Request fields | Response fields |
 | --- | --- | --- |
 | `save` | `key`, `text`; hints `destination`, `title`, `date`, `kind`, `topics`, `tags`, `related` | `reference`, `path`, `relative_path`, `version`, `unresolved_links`, `repeat` |
-| `read` | `reference` or `path` | `reference`, `path`, `relative_path`, `title`, `text`, `version`, `changed`, `classification`, `replaced` |
+| `read` | `reference` or `path`, or a proposal's reference | `reference`, `path`, `relative_path`, `title`, `text`, `version`, `changed`, `classification`, `replaced`; for a proposal `reference`, `document`, `text` |
 | `revise` | `reference` or `path`, `version`, and `text` or `passage` (`old`, `new`) | `outcome`; when applied `version`, `path`, `relative_path`, `unresolved_links`; when stale `current_version`, `proposal`; when kept separately `proposal` |
 | `search` | `query`, `filters`, `mode`, `limit`, `cursor` | `results`, `more`, `cursor`, `sources`, `last_scan` |
 | `similar` | `reference` or `path` with optional `heading`, or `quote`; `limit`, `cursor` | As `search`; each result also has `rejected` and `score` |
@@ -62,6 +62,10 @@ Dates are `YYYY-MM-DD`. A request field Archive does not know is ignored.
 | `status` | nothing | `archive_dir`, `index_dir`, `documents`, `last_scan`, `coverage`, `retry_period_days` |
 
 A `destination` ending in `/` names a folder; the file keeps its name.
+Otherwise it names a file ending in `.md`. When Save or Revise wrote the
+file but could not finish, the response also lists `remaining` steps,
+each with a `step` and an error `code`; repeating the request with the
+same key finishes them.
 `outcome` is `applied`, `kept_separately` or `stale`. `verdict` is
 `confirm`, `reject` or `undo`; `facet` is `topics`, `tags`, `date` or
 `kind`. A `mode` of `semantic` restricts a lookup to semantic search.
@@ -93,7 +97,7 @@ message is for people and never contains document text.
 | `passage_missing` | The passage does not occur in the version read |
 | `passage_not_unique` | The passage occurs more than once in the version read |
 | `semantic_unavailable` | A lookup restricted to semantic search cannot run |
-| `invalid_destination` | The destination leaves the archive, is hidden or is taken |
+| `invalid_destination` | The destination leaves the archive, passes through a link, is hidden, is not a `.md` file or is taken |
 | `malformed_request` | The request, its operation or the stream is not valid |
 | `invalid_configuration` | The environment or the rules file is not valid |
 | `storage_error`, `io_error` | Archive's own storage or the file system failed |

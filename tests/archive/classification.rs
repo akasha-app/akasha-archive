@@ -112,12 +112,7 @@ fn rejecting_a_tag_keeps_it_out_and_survives_refresh_and_index_loss() {
     assert!(values(&classification(&mut f, &saved["reference"]), "tags").is_empty());
     let found = f.ok("search", json!({ "filters": { "tag": "frost" } }));
     assert!(references(&found).is_empty());
-    let index = f.ok("status", json!({}))["index_dir"]
-        .as_str()
-        .unwrap()
-        .to_string();
-    std::fs::remove_dir_all(&index).unwrap();
-    f.reopen();
+    let mut f = f.lose_index();
     f.ok("refresh", json!({}));
     assert!(values(&classification(&mut f, &saved["reference"]), "tags").is_empty());
 }

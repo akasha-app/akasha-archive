@@ -26,6 +26,16 @@ impl Fixture {
         self.archive = Archive::open(Self::paths_in(self.dir.path())).unwrap();
     }
 
+    pub fn lose_index(self) -> Self {
+        let Self { dir, archive } = self;
+        // Windows refuses to delete the index while the archive holds it open.
+        drop(archive);
+        let paths = Self::paths_in(dir.path());
+        std::fs::remove_dir_all(paths.index_dir()).unwrap();
+        let archive = Archive::open(paths).unwrap();
+        Self { dir, archive }
+    }
+
     pub fn call(&mut self, op: &str, request: Value) -> Value {
         self.archive.handle(op, request)
     }

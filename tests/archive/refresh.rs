@@ -126,12 +126,7 @@ fn losing_the_index_keeps_the_original_over_its_copy() {
     )
     .unwrap();
     f.ok("refresh", json!({}));
-    let index = f.ok("status", json!({}))["index_dir"]
-        .as_str()
-        .unwrap()
-        .to_string();
-    std::fs::remove_dir_all(&index).unwrap();
-    f.reopen();
+    let mut f = f.lose_index();
     let read = f.ok("read", json!({ "reference": saved["reference"] }));
     assert_eq!(read["relative_path"], "Inbox/Zebra.md");
 }
@@ -147,12 +142,7 @@ fn a_plain_file_removed_while_the_index_was_lost_does_not_pass_its_choices_on() 
         json!({ "reference": plain["reference"], "set": { "tags": ["original-only"] } }),
     );
     std::fs::remove_file(f.root().join("Plain.md")).unwrap();
-    let index = f.ok("status", json!({}))["index_dir"]
-        .as_str()
-        .unwrap()
-        .to_string();
-    std::fs::remove_dir_all(&index).unwrap();
-    f.reopen();
+    let mut f = f.lose_index();
     std::fs::write(f.root().join("Plain.md"), "# Newcomer\n\nOther.\n").unwrap();
     f.ok("refresh", json!({}));
     let newcomer = f.ok("read", json!({ "path": "Plain.md" }));

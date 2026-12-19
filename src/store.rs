@@ -1,5 +1,6 @@
 use crate::error::Result;
 use crate::paths::create_private_dir;
+use crate::text::normalize;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::Value;
 use std::path::Path;
@@ -186,16 +187,18 @@ impl Store {
     }
 
     pub fn unmark(&self, doc: &str, facet: &str, value: Option<&str>, mark: Mark) -> Result<()> {
-        match value {
-            Some(value) => self.db.execute(
-                "DELETE FROM facets WHERE doc = ?1 AND facet = ?2 AND value = ?3 AND mark = ?4",
-                params![doc, facet, value, mark.as_str()],
-            )?,
-            None => self.db.execute(
-                "DELETE FROM facets WHERE doc = ?1 AND facet = ?2 AND mark = ?3",
-                params![doc, facet, mark.as_str()],
-            )?,
-        };
+        let key = value.map(normalize);
+        for row in self.facets(doc)? {
+            if row.facet == facet
+                && row.mark == mark
+                && key.as_ref().is_none_or(|key| normalize(&row.value) == *key)
+            {
+                self.db.execute(
+                    "DELETE FROM facets WHERE doc = ?1 AND facet = ?2 AND value = ?3 AND mark = ?4",
+                    params![doc, facet, row.value, mark.as_str()],
+                )?;
+            }
+        }
         Ok(())
     }
 

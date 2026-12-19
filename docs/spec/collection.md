@@ -39,6 +39,7 @@ resolved explicit links count as backlinks. A shared tag alone never
 asserts that one author cited another.
 
 A reader can confirm, reject or undo a classification or relationship.
+Topics and tags that differ only in case or character width are the same.
 The choice survives refresh and index loss. Repeating organization
 with the same rules and unchanged inputs produces the same rule-based
 results without accumulating duplicates. Refresh recomputes rule

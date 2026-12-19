@@ -1,6 +1,15 @@
 {
   description = "Keep finished writing readable and easy to find";
 
+  # CI pushes main's builds here. Nix asks before trusting a flake's
+  # substituter, so this offers the cache rather than imposing it.
+  nixConfig = {
+    extra-substituters = [ "https://akasha-archive.cachix.org" ];
+    extra-trusted-public-keys = [
+      "akasha-archive.cachix.org-1:j1HKdZG5ATxE50UoFV0YthMV/B1leKCwJZ9Y4RAvcSg="
+    ];
+  };
+
   inputs = {
     nixpkgs.url = "https://channels.nixos.org/nixos-unstable/nixexprs.tar.xz";
     rust-overlay = {

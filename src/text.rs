@@ -1,6 +1,6 @@
 use pulldown_cmark::{Event, LinkType, Parser, Tag};
 use sha2::{Digest, Sha256};
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::ops::Range;
 use std::path::{Component, Path, PathBuf};
 use unicode_normalization::UnicodeNormalization;
@@ -75,20 +75,61 @@ pub(crate) fn excerpt(original: &str, needles: &[String]) -> String {
     snippet
 }
 
-pub(crate) fn trigrams(text: &str) -> HashSet<String> {
+/// The distinct runs of three characters, each packed into one number,
+/// because a lookup compares those of the whole collection.
+fn trigrams(text: &str) -> Vec<u64> {
     let squeezed = normalize(text)
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ");
-    let chars: Vec<char> = squeezed.chars().collect();
-    chars.windows(3).map(|w| w.iter().collect()).collect()
+    let chars: Vec<u64> = squeezed.chars().map(|c| u64::from(u32::from(c))).collect();
+    let mut grams: Vec<u64> = chars
+        .windows(3)
+        .map(|w| w[0] << 42 | w[1] << 21 | w[2])
+        .collect();
+    grams.sort_unstable();
+    grams.dedup();
+    grams
 }
 
-pub(crate) fn dice(a: &HashSet<String>, b: &HashSet<String>) -> f64 {
-    if a.is_empty() || b.is_empty() {
-        return 0.0;
+/// Source texts to compare others with, looked up by what they contain so
+/// that another text is read once however many sources there are.
+pub(crate) struct Wording {
+    sizes: Vec<usize>,
+    holders: HashMap<u64, Vec<usize>>,
+}
+
+impl Wording {
+    pub fn of(sources: &[String]) -> Self {
+        let mut sizes = Vec::new();
+        let mut holders: HashMap<u64, Vec<usize>> = HashMap::new();
+        for (i, source) in sources.iter().enumerate() {
+            let grams = trigrams(source);
+            sizes.push(grams.len());
+            for gram in grams {
+                holders.entry(gram).or_default().push(i);
+            }
+        }
+        Self { sizes, holders }
     }
-    2.0 * a.intersection(b).count() as f64 / (a.len() + b.len()) as f64
+
+    /// How much wording the text shares with the source most like it, as
+    /// the Dice coefficient of their runs of three characters.
+    pub fn shared_with(&self, text: &str) -> f64 {
+        let grams = trigrams(text);
+        let mut shared = vec![0_u32; self.sizes.len()];
+        for holders in grams.iter().filter_map(|gram| self.holders.get(gram)) {
+            for &source in holders {
+                shared[source] += 1;
+            }
+        }
+        shared
+            .iter()
+            .zip(&self.sizes)
+            .filter(|(shared, _)| **shared > 0)
+            .map(|(shared, size)| 2.0 * f64::from(*shared) / (size + grams.len()) as f64)
+            .fold(0.0, f64::max)
+    }
 }
 
 pub(crate) struct Parsed<'a> {

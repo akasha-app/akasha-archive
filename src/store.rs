@@ -124,6 +124,8 @@ impl Store {
              CREATE TABLE IF NOT EXISTS locations (id TEXT PRIMARY KEY, path TEXT NOT NULL);
              CREATE TABLE IF NOT EXISTS path_ids (path TEXT PRIMARY KEY, id TEXT NOT NULL);
              CREATE TABLE IF NOT EXISTS retired (id TEXT PRIMARY KEY);
+             CREATE TABLE IF NOT EXISTS discarded (
+                 id TEXT PRIMARY KEY, at INTEGER NOT NULL, merged_into TEXT);
              CREATE TABLE IF NOT EXISTS decisions (
                  at INTEGER NOT NULL, writer TEXT NOT NULL, line TEXT NOT NULL UNIQUE);
              CREATE TABLE IF NOT EXISTS taken_in (name TEXT PRIMARY KEY, stamp TEXT NOT NULL);",
@@ -250,13 +252,13 @@ impl Store {
         if news {
             tx.execute_batch(
                 "DELETE FROM facets; DELETE FROM pairs; DELETE FROM aliases;
-                 DELETE FROM path_ids; DELETE FROM retired;",
+                 DELETE FROM path_ids; DELETE FROM retired; DELETE FROM discarded;",
             )?;
             let mut statement = tx.prepare("SELECT line FROM decisions ORDER BY at, writer")?;
             let lines = statement.query_map([], |row| row.get::<_, String>(0))?;
             for line in lines {
                 if let Ok(entry) = serde_json::from_str::<Entry>(&line?) {
-                    self.apply(&entry.decision)?;
+                    self.apply(&entry)?;
                 }
             }
         }
@@ -266,9 +268,6 @@ impl Store {
 
     fn record(&self, decision: Decision) -> Result<()> {
         let tx = Transaction::new_unchecked(&self.db, TransactionBehavior::Immediate)?;
-        // Recorded even when it changes nothing here: withdrawing a choice
-        // must also outweigh the same choice still arriving from elsewhere.
-        self.apply(&decision)?;
         // Later than everything known here, so that a decision made after
         // seeing another one wins even when the clocks disagree.
         let latest: Option<i64> =
@@ -278,6 +277,9 @@ impl Store {
             by: self.writer.clone(),
             decision,
         };
+        // Recorded even when it changes nothing here: withdrawing a choice
+        // must also outweigh the same choice still arriving from elsewhere.
+        self.apply(&entry)?;
         tx.execute(
             "INSERT INTO decisions (at, writer, line) VALUES (?1, ?2, ?3)",
             params![entry.at, entry.by, entry.line()],
@@ -287,8 +289,8 @@ impl Store {
         Ok(())
     }
 
-    fn apply(&self, decision: &Decision) -> Result<()> {
-        match decision {
+    fn apply(&self, entry: &Entry) -> Result<()> {
+        match &entry.decision {
             Decision::Mark {
                 doc,
                 facet,
@@ -360,7 +362,10 @@ impl Store {
                 )?;
             }
             Decision::Assume { path, id } => {
-                if self.path_id(path)?.is_none() && self.path_of_id(id)?.is_none() {
+                if self.path_id(path)?.is_none()
+                    && self.path_of_id(id)?.is_none()
+                    && self.discarded(id)?.is_none()
+                {
                     self.db.execute("DELETE FROM retired WHERE id = ?1", [id])?;
                     self.db.execute(
                         "INSERT INTO path_ids (path, id) VALUES (?1, ?2)",
@@ -377,6 +382,21 @@ impl Store {
                     .execute("DELETE FROM path_ids WHERE id = ?1", [id])?;
                 self.db
                     .execute("INSERT OR IGNORE INTO retired (id) VALUES (?1)", [id])?;
+            }
+            Decision::Discard { id, into } => {
+                self.db
+                    .execute("DELETE FROM path_ids WHERE id = ?1", [id])?;
+                self.db
+                    .execute("INSERT OR IGNORE INTO retired (id) VALUES (?1)", [id])?;
+                self.db.execute(
+                    "INSERT OR REPLACE INTO discarded (id, at, merged_into) VALUES (?1, ?2, ?3)",
+                    params![id, entry.at, into],
+                )?;
+            }
+            Decision::Restore { id } => {
+                self.db.execute("DELETE FROM retired WHERE id = ?1", [id])?;
+                self.db
+                    .execute("DELETE FROM discarded WHERE id = ?1", [id])?;
             }
         }
         Ok(())
@@ -684,6 +704,39 @@ impl Store {
             id: id.into(),
             path: Some(path.into()),
         })
+    }
+
+    pub fn discard(&self, id: &str, into: Option<&str>) -> Result<()> {
+        self.forget_location(id)?;
+        self.record(Decision::Discard {
+            id: id.into(),
+            into: into.map(str::to_string),
+        })
+    }
+
+    pub fn restore(&self, id: &str) -> Result<()> {
+        self.record(Decision::Restore { id: id.into() })
+    }
+
+    /// When the document was moved to the trash, in milliseconds, and the
+    /// document it was merged into.
+    pub fn discarded(&self, id: &str) -> Result<Option<(i64, Option<String>)>> {
+        Ok(self
+            .db
+            .query_row(
+                "SELECT at, merged_into FROM discarded WHERE id = ?1",
+                [id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?)
+    }
+
+    pub fn forget_texts(&self, doc: &str) -> Result<()> {
+        self.db
+            .execute("DELETE FROM replaced WHERE doc = ?1", [doc])?;
+        self.db
+            .execute("DELETE FROM proposals WHERE doc = ?1", [doc])?;
+        Ok(())
     }
 
     pub fn path_ids(&self) -> Result<Vec<(String, String)>> {

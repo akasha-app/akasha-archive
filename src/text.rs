@@ -115,6 +115,11 @@ pub(crate) fn parse(text: &str) -> Parsed<'_> {
     }
 }
 
+pub(crate) fn written_identity(bytes: &[u8]) -> Option<String> {
+    let source = String::from_utf8_lossy(bytes);
+    field(parse(&source).front, ID_FIELD).filter(|id| !id.is_empty())
+}
+
 pub(crate) fn field(front: Option<&str>, key: &str) -> Option<String> {
     front?.lines().find_map(|line| {
         let (k, v) = line.split_once(':')?;

@@ -16,6 +16,8 @@ source and use it today:
 | Find similar writing | Compare wording with a document, a section or a quote |
 | Explore relationships | Follow links and backlinks, shared topics and tags, confirmed and suggested relationships |
 | Revise | Replace a passage or the whole text, with stale edits kept instead of applied |
+| Remove and restore | Move a document to the trash, bring it back, or erase it for good |
+| Merge and split | Make one document of several, or several of one, with text the caller writes; references to a merged document keep working |
 
 Searching by meaning with local embeddings, generated `Browse/` pages
 and proposed moves are designed but

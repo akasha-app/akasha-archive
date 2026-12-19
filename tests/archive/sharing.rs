@@ -320,3 +320,87 @@ fn a_database_an_earlier_build_left_in_the_archive_is_carried_over() {
     home.send_to(&work);
     assert_eq!(work.tags(&json!("n1")), vec!["frost"]);
 }
+
+#[test]
+fn a_removal_and_a_return_reach_the_other_computer() {
+    let dir = tempfile::tempdir().unwrap();
+    let (home, work) = (
+        Computer::new(dir.path(), "home"),
+        Computer::new(dir.path(), "work"),
+    );
+    std::fs::write(home.root.join("Plain.md"), "# Plain\n\nBody.\n").unwrap();
+    home.ok("refresh", json!({}));
+    let plain = home.ok("read", json!({ "path": "Plain.md" }));
+    let reference = json!({ "reference": plain["reference"] });
+    home.send_to(&work);
+    work.ok("refresh", json!({}));
+
+    home.ok(
+        "remove",
+        json!({ "reference": plain["reference"], "version": plain["version"] }),
+    );
+    home.send_to(&work);
+    // The decision can arrive before the file leaves its old place.
+    work.ok("refresh", json!({}));
+    std::fs::remove_file(work.root.join("Plain.md")).unwrap();
+    work.ok("refresh", json!({}));
+    let trash = work.ok("trash", json!({}));
+    assert_eq!(trash["documents"][0]["reference"], plain["reference"]);
+    assert_eq!(trash["documents"][0]["relative_path"], "Plain.md");
+
+    work.ok("restore", reference.clone());
+    std::fs::remove_dir_all(home.root.join(".akasha/trash")).unwrap();
+    work.send_to(&home);
+    home.ok("refresh", json!({}));
+    let read = home.ok("read", json!({ "path": "Plain.md" }));
+    assert_eq!(read["reference"], plain["reference"]);
+    assert_eq!(home.ok("trash", json!({}))["documents"], json!([]));
+}
+
+#[test]
+fn a_merged_reference_leads_to_the_merged_document_on_every_computer() {
+    let dir = tempfile::tempdir().unwrap();
+    let (home, work) = (
+        Computer::new(dir.path(), "home"),
+        Computer::new(dir.path(), "work"),
+    );
+    let a = home.ok("save", json!({ "key": "a", "text": "# A\n\nBody.\n" }));
+    let b = home.ok("save", json!({ "key": "b", "text": "# B\n\nBody.\n" }));
+    home.ok(
+        "merge",
+        json!({
+            "reference": a["reference"],
+            "version": a["version"],
+            "sources": [{ "reference": b["reference"], "version": b["version"] }],
+        }),
+    );
+    home.send_to(&work);
+    let read = work.ok("read", json!({ "reference": b["reference"] }));
+    assert_eq!(read["reference"], a["reference"]);
+}
+
+#[test]
+fn a_purge_erases_kept_texts_of_a_document_removed_on_another_computer() {
+    let dir = tempfile::tempdir().unwrap();
+    let (home, work) = (
+        Computer::new(dir.path(), "home"),
+        Computer::new(dir.path(), "work"),
+    );
+    let saved = home.ok("save", json!({ "key": "k", "text": "# Note\n\nBody.\n" }));
+    let stale = home.ok(
+        "revise",
+        json!({ "reference": saved["reference"], "version": "other", "text": "# Note\n\nKept.\n" }),
+    );
+    home.send_to(&work);
+    work.ok(
+        "remove",
+        json!({ "reference": saved["reference"], "version": saved["version"] }),
+    );
+    work.send_to(&home);
+    // The trash can arrive before the file leaves its old place.
+    home.ok("purge", json!({ "references": [saved["reference"]] }));
+    let read = Archive::open(home.paths.clone())
+        .unwrap()
+        .handle("read", json!({ "reference": stale["proposal"] }));
+    assert_eq!(read["error"]["code"], "unknown_reference");
+}

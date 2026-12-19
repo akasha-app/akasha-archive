@@ -10,7 +10,8 @@ const USAGE: &str = "usage: akasha-archive <operation> < requests.json
        akasha-archive install skills <dir>
 
 operations: save read revise search similar related classify suggest decide
-            move vocabulary refresh status";
+            move remove merge split trash restore purge vocabulary refresh
+            status";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();

@@ -56,6 +56,10 @@ impl Paths {
         self.states_dir().join(self.archive_key())
     }
 
+    pub(crate) fn trash_dir(&self) -> PathBuf {
+        self.metadata_dir().join("trash")
+    }
+
     pub(crate) fn metadata_dir(&self) -> PathBuf {
         self.archive.join(".akasha")
     }

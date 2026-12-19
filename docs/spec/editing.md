@@ -34,6 +34,49 @@ it. After a confirmed removal, the document disappears from results.
 Links to it become unresolved. Refresh neither recreates the file from
 cached text nor deletes linked attachments.
 
+## Remove, restore and purge
+
+Removing a document through Archive moves its file to the trash, inside
+the archive directory. The document disappears from results, and links
+to it become unresolved. The reader can see which documents link to it
+before removing it, as with a move.
+
+The trash lists what it holds and keeps each text readable as an
+ordinary file. A restored document returns to its old place with its
+reference, classification and relationships. If another file has taken
+that place, the restored one gets a distinct name.
+
+Purging erases the documents it names, along with the text this computer
+kept from their revisions. It cannot be undone. Archive never purges anything
+by itself, and it purges only what is already in the trash. Answers kept
+for [retries](callers.md#retries) can repeat a purged text until the
+retry period ends.
+
+A document with a copy awaiting review cannot be removed until the copy
+is confirmed, because the copy would take over its reference.
+
+## Merge and split
+
+A caller merges documents by choosing the one that remains and supplying
+its new text, or leaving that text as it is. Archive never writes the
+merged prose. The sources go to the trash. Their topics, tags and
+relationships carry over to the remaining document as suggestions, so a
+rejection made there still holds. Its date and kind stay as they were.
+
+From then on the reference of a source leads to the remaining document.
+Restoring a source gives it its own reference back and leaves the merged
+text alone.
+
+A caller splits a document by supplying the text of each new document
+and what the original should say afterwards. The new documents are filed
+beside the original unless a destination says otherwise. They carry its
+topics and tags and are suggested as related to it.
+
+If any document involved changed since the caller read it, nothing is
+written, as with any [conflicting change](#conflicting-changes). An
+interrupted merge or split can leave a passage in two documents, but
+never in none.
+
 ## Conflicting changes
 
 An assistant revising an existing document must identify the

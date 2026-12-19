@@ -3,8 +3,9 @@ use crate::index::{Doc, Hit, Index};
 use crate::paths::{Paths, create_private_dir, own_private_dir};
 use crate::rules::{Classification, Rules, Vocabulary};
 use crate::store::{Mark, PROPOSAL_PREFIX, PairState, RETRY_PERIOD_DAYS, Receipt, Store};
-use crate::text::{self, ID_FIELD, normalize, sha256_hex};
+use crate::text::{self, ID_FIELD, normalize, sha256_hex, written_identity};
 use crate::time::{now_seconds, rfc3339};
+use crate::trash::Trash;
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
@@ -13,11 +14,36 @@ const DEFAULT_LIMIT: usize = 10;
 const PASSAGES_PER_RESULT: usize = 3;
 const SIMILARITY_THRESHOLD: f64 = 0.1;
 
+/// Begins the request keys Archive makes for the steps of one request.
+const OWN_KEY: char = '\u{1f}';
+
 pub struct Archive {
     paths: Paths,
     store: Store,
     index: Index,
     rules: Rules,
+    trash: Trash,
+}
+
+/// What a save will write, checked but not written.
+struct Planned {
+    content: String,
+    topics: Vec<String>,
+    tags: Vec<String>,
+    related: Vec<String>,
+    wanted: PathBuf,
+}
+
+struct Revision {
+    /// None when the passage does not fit a document that changed.
+    text: Option<String>,
+    proposal: String,
+}
+
+struct Source {
+    doc: Doc,
+    current_version: String,
+    version: Option<String>,
 }
 
 struct Request(Map<String, Value>);
@@ -45,6 +71,15 @@ impl Request {
 
     fn strings(&self, key: &str) -> Result<Vec<String>> {
         strings(self.0.get(key), key)
+    }
+
+    fn requests(&self, key: &str) -> Result<Vec<Request>> {
+        match self.0.get(key) {
+            Some(Value::Array(items)) if !items.is_empty() => {
+                items.iter().cloned().map(Self::new).collect()
+            }
+            _ => Err(ArchiveError::malformed(format!("{key} must list objects"))),
+        }
     }
 
     fn date(&self, key: &str) -> Result<Option<&str>> {
@@ -105,6 +140,19 @@ fn facet_name(value: &str) -> Result<&'static str> {
     }
 }
 
+fn document_name(request: &Request) -> Result<String> {
+    let title = match request.str("title")? {
+        Some(title) => title.to_string(),
+        None => {
+            let parsed = text::parse(request.required("text")?);
+            text::field(parsed.front, "title")
+                .or_else(|| text::title(parsed.body))
+                .unwrap_or_else(|| "Untitled".into())
+        }
+    };
+    Ok(format!("{}.md", text::file_name(&title)))
+}
+
 fn receipt_input(op: &str, request: &Request) -> String {
     json!({ "op": op, "request": Value::Object(request.0.clone()) }).to_string()
 }
@@ -118,11 +166,6 @@ fn new_id() -> Result<String> {
 
 fn derived_id(path: &str) -> String {
     format!("p{}", &sha256_hex(path.as_bytes())[..24])
-}
-
-fn written_identity(bytes: &[u8]) -> Option<String> {
-    let source = String::from_utf8_lossy(bytes);
-    text::field(text::parse(&source).front, ID_FIELD).filter(|id| !id.is_empty())
 }
 
 const PROTECTED_FIELDS: [&str; 5] = [ID_FIELD, "date", "kind", "topics", "tags"];
@@ -185,7 +228,17 @@ fn markdown_file(path: &Path) -> Result<()> {
     }
 }
 
-fn inside_archive(root: &Path, relative: &Path) -> Result<()> {
+fn free_path(root: &Path, wanted: &Path) -> PathBuf {
+    let mut relative = wanted.to_path_buf();
+    let mut n = 2;
+    while root.join(&relative).exists() {
+        relative = with_stem_suffix(wanted, n);
+        n += 1;
+    }
+    relative
+}
+
+pub(crate) fn inside_archive(root: &Path, relative: &Path) -> Result<()> {
     let mut walked = root.to_path_buf();
     for part in relative.parent().into_iter().flat_map(Path::components) {
         walked.push(part);
@@ -330,6 +383,7 @@ impl Archive {
         let index = Index::open(&paths.index_dir())?;
         let rules = Rules::load(&paths.metadata_dir())?;
         let mut archive = Self {
+            trash: Trash::new(paths.trash_dir()),
             paths,
             store,
             index,
@@ -350,6 +404,16 @@ impl Archive {
 
     fn dispatch(&mut self, op: &str, request: Value) -> Result<Value> {
         let request = Request::new(request)?;
+        if request
+            .0
+            .get("key")
+            .and_then(Value::as_str)
+            .is_some_and(|key| key.starts_with(OWN_KEY))
+        {
+            return Err(ArchiveError::malformed(
+                "key must not start with a control character",
+            ));
+        }
         match op {
             "save" => self.save_once(request),
             "revise" => self.with_receipt(op, request, Self::revise),
@@ -357,6 +421,15 @@ impl Archive {
             "suggest" => self.with_receipt(op, request, Self::suggest),
             "decide" => self.with_receipt(op, request, Self::decide),
             "move" => self.with_receipt(op, request, Self::relocate),
+            "remove" => self.with_receipt(op, request, Self::remove),
+            "merge" => self.with_receipt(op, request, Self::merge),
+            "split" => {
+                let key = request.required("key")?.to_string();
+                self.with_receipt(op, request, |archive, request| archive.split(request, &key))
+            }
+            "restore" => self.with_receipt(op, request, Self::restore),
+            "purge" => self.with_receipt(op, request, Self::purge),
+            "trash" => self.trash(),
             "read" => self.read(&request),
             "search" => self.search(&request),
             "similar" => self.similar(&request),
@@ -372,7 +445,7 @@ impl Archive {
         &mut self,
         op: &str,
         mut request: Request,
-        run: fn(&mut Self, &Request) -> Result<Value>,
+        run: impl FnOnce(&mut Self, &Request) -> Result<Value>,
     ) -> Result<Value> {
         let key = match request.0.remove("key") {
             None | Some(Value::Null) => return run(self, &request),
@@ -554,17 +627,36 @@ impl Archive {
             .is_some_and(|found| found == doc.id)
     }
 
-    fn doc_by_id(&mut self, id: &str) -> Result<Doc> {
-        if let Some(doc) = self.index.doc(id)? {
+    /// The document that answers for a reference now: the one that holds
+    /// the text of a merged document, or the document itself.
+    fn followed(&self, id: &str) -> Result<String> {
+        let mut id = id.to_string();
+        // Merges made apart on two computers can lead in a circle.
+        let mut seen = HashSet::new();
+        while self.index.doc(&id)?.is_none() && seen.insert(id.clone()) {
+            match self.store.discarded(&id)? {
+                Some((_, Some(into))) => id = into,
+                _ => break,
+            }
+        }
+        Ok(id)
+    }
+
+    fn doc_by_id(&mut self, reference: &str) -> Result<Doc> {
+        if let Some(doc) = self.index.doc(&self.followed(reference)?)? {
             if self.holds(&doc) {
                 return Ok(doc);
             }
             self.scan()?;
         }
-        if let Some(doc) = self.index.doc(id)? {
+        let id = self.followed(reference)?;
+        if let Some(doc) = self.index.doc(&id)? {
             return Ok(doc);
         }
-        if self.index.is_removed(id)? {
+        if self.trash.holds(&id) {
+            return Err(ArchiveError::Trashed);
+        }
+        if self.index.is_removed(&id)? || self.store.discarded(&id)?.is_some() {
             return Err(ArchiveError::Removed);
         }
         Err(ArchiveError::UnknownReference)
@@ -625,20 +717,7 @@ impl Archive {
         Ok(topics)
     }
 
-    fn saved(&self, id: &str, path: &str, bytes: &[u8], repeat: bool) -> Value {
-        let mut response = json!({
-            "reference": id,
-            "path": self.absolute(path),
-            "relative_path": path,
-            "version": sha256_hex(bytes),
-            "unresolved_links": [],
-            "repeat": repeat,
-        });
-        self.finish_indexing(id, path, bytes, &mut response);
-        response
-    }
-
-    fn save(&mut self, request: &Request, id: &str) -> Result<Value> {
+    fn planned(&self, request: &Request, id: &str) -> Result<Planned> {
         let source = request.required("text")?;
         let date = request.date("date")?;
         let kind = request.str("kind")?;
@@ -651,16 +730,7 @@ impl Archive {
                 .filter(|(_, value)| value.is_some())
                 .collect();
         let content = text::with_fields(source, &hints);
-        let title = match request.str("title")? {
-            Some(title) => title.to_string(),
-            None => {
-                let parsed = text::parse(&content);
-                text::field(parsed.front, "title")
-                    .or_else(|| text::title(parsed.body))
-                    .unwrap_or_else(|| "Untitled".into())
-            }
-        };
-        let name = format!("{}.md", text::file_name(&title));
+        let name = document_name(request)?;
         let wanted = match request.str("destination")? {
             Some(destination) => {
                 let path = relative_destination(destination)?;
@@ -682,15 +752,39 @@ impl Archive {
                 _ => PathBuf::from("Inbox").join(&name),
             },
         };
+        inside_archive(self.paths.archive_dir(), &wanted)?;
+        Ok(Planned {
+            content,
+            topics,
+            tags,
+            related,
+            wanted,
+        })
+    }
+
+    fn saved(&self, id: &str, path: &str, bytes: &[u8], repeat: bool) -> Value {
+        let mut response = json!({
+            "reference": id,
+            "path": self.absolute(path),
+            "relative_path": path,
+            "version": sha256_hex(bytes),
+            "unresolved_links": [],
+            "repeat": repeat,
+        });
+        self.finish_indexing(id, path, bytes, &mut response);
+        response
+    }
+
+    fn save(&mut self, request: &Request, id: &str) -> Result<Value> {
+        let Planned {
+            content,
+            topics,
+            tags,
+            related,
+            wanted,
+        } = self.planned(request, id)?;
         let root = self.paths.archive_dir().to_path_buf();
-        inside_archive(&root, &wanted)?;
-        let mut relative = wanted.clone();
-        let mut n = 2;
-        while root.join(&relative).exists() {
-            relative = with_stem_suffix(&wanted, n);
-            n += 1;
-        }
-        let relative = slash(&relative);
+        let relative = slash(&free_path(&root, &wanted));
         let bytes = content.into_bytes();
         for topic in &topics {
             self.store.mark(id, "topics", topic, Mark::Caller)?;
@@ -699,8 +793,10 @@ impl Archive {
             self.store.mark(id, "tags", tag, Mark::Caller)?;
         }
         for other in &related {
-            if self.store.pair(id, other)?.is_none() {
-                self.store.set_pair(id, other, Some(PairState::Suggested))?;
+            let other = self.followed(other)?;
+            if self.store.pair(id, &other)?.is_none() {
+                self.store
+                    .set_pair(id, &other, Some(PairState::Suggested))?;
             }
         }
         write_atomically(&root.join(&relative), &bytes)?;
@@ -737,44 +833,45 @@ impl Archive {
         }))
     }
 
+    fn revision(&self, request: &Request, current: &[u8], fresh: bool) -> Result<Revision> {
+        let current = String::from_utf8_lossy(current);
+        let (revised, passage) = match (request.str("text")?, request.0.get("passage")) {
+            (Some(new_text), None) => (Some(new_text.to_string()), &Value::Null),
+            (None, Some(passage)) => {
+                let wanted = Request::new(passage.clone())?;
+                let old = wanted.required("old")?;
+                let new = wanted.required("new")?;
+                if old.is_empty() {
+                    return Err(ArchiveError::malformed("passage.old must not be empty"));
+                }
+                let revised = match current.matches(old).count() {
+                    0 if fresh => return Err(ArchiveError::PassageMissing),
+                    1 => Some(current.replacen(old, new, 1)),
+                    n if n > 1 && fresh => return Err(ArchiveError::PassageNotUnique),
+                    _ => None,
+                };
+                (revised, passage)
+            }
+            _ => return Err(ArchiveError::malformed("give either text or passage")),
+        };
+        let text = revised.map(|revised| keep_metadata(&current, &revised));
+        Ok(Revision {
+            proposal: text.clone().unwrap_or_else(|| passage.to_string()),
+            text,
+        })
+    }
+
     fn revise(&mut self, request: &Request) -> Result<Value> {
         let doc = self.resolve(request)?;
         let version = request.required("version")?;
         let current = self.current_bytes(&doc)?;
-        let current_text = String::from_utf8_lossy(&current).into_owned();
-        let revised = match (request.str("text")?, request.0.get("passage")) {
-            (Some(new_text), None) => Some(new_text.to_string()),
-            (None, Some(passage)) => {
-                let passage = Request::new(passage.clone())?;
-                let old = passage.required("old")?;
-                let new = passage.required("new")?;
-                if old.is_empty() {
-                    return Err(ArchiveError::malformed("passage.old must not be empty"));
-                }
-                match current_text.matches(old).count() {
-                    0 if sha256_hex(&current) == version => {
-                        return Err(ArchiveError::PassageMissing);
-                    }
-                    1 => Some(current_text.replacen(old, new, 1)),
-                    n if n > 1 && sha256_hex(&current) == version => {
-                        return Err(ArchiveError::PassageNotUnique);
-                    }
-                    _ => None,
-                }
-            }
-            _ => return Err(ArchiveError::malformed("give either text or passage")),
-        };
-        let revised = revised.map(|revised| keep_metadata(&current_text, &revised));
+        let fresh = sha256_hex(&current) == version;
+        let Revision { text, proposal } = self.revision(request, &current, fresh)?;
         let now = now_seconds();
-        let proposal_text = match &revised {
-            Some(revised) => revised.clone(),
-            None => serde_json::to_string(request.0.get("passage").unwrap_or(&Value::Null))
-                .unwrap_or_default(),
-        };
-        let revised = match revised {
-            Some(revised) if sha256_hex(&current) == version => revised,
+        let revised = match text {
+            Some(revised) if fresh => revised,
             _ => {
-                let proposal = self.store.keep_proposal(&doc.id, &proposal_text, now)?;
+                let proposal = self.store.keep_proposal(&doc.id, &proposal, now)?;
                 return Ok(json!({
                     "outcome": "stale",
                     "reference": doc.id,
@@ -788,7 +885,7 @@ impl Archive {
         let staged = stage(&path, &bytes)?;
         let kept_separately = |archive: &Self| -> Result<Value> {
             let _ = std::fs::remove_file(&staged);
-            let proposal = archive.store.keep_proposal(&doc.id, &proposal_text, now)?;
+            let proposal = archive.store.keep_proposal(&doc.id, &proposal, now)?;
             Ok(json!({
                 "outcome": "kept_separately",
                 "reference": doc.id,
@@ -900,7 +997,7 @@ impl Archive {
                 }
             }
             for other in request.strings("related")? {
-                self.doc_by_id(&other)?;
+                let other = self.doc_by_id(&other)?.id;
                 if self.store.pair(&doc.id, &other)?.is_none() {
                     self.store
                         .set_pair(&doc.id, &other, Some(PairState::Suggested))?;
@@ -950,8 +1047,10 @@ impl Archive {
             let [a, b] = pair.as_slice() else {
                 return Err(ArchiveError::malformed("pair must name two references"));
             };
-            self.doc_by_id(a)?;
-            self.doc_by_id(b)?;
+            let (a, b) = (&self.doc_by_id(a)?.id, &self.doc_by_id(b)?.id);
+            if a == b {
+                return Err(ArchiveError::malformed("pair must name two documents"));
+            }
             let state = match verdict {
                 "confirm" => Some(PairState::Confirmed),
                 "reject" => Some(PairState::Rejected),
@@ -1038,14 +1137,7 @@ impl Archive {
         }
         let current = self.current_bytes(&doc)?;
         let current_version = sha256_hex(&current);
-        let affected = self
-            .index
-            .linking_to(&doc.path)?
-            .into_iter()
-            .filter(|src| *src != doc.id)
-            .filter_map(|src| self.index.doc(&src).ok().flatten())
-            .map(|d| json!({ "reference": d.id, "relative_path": d.path }))
-            .collect::<Vec<_>>();
+        let affected = self.affected_links(&doc)?;
         let Some(version) = request.str("version")? else {
             return Ok(json!({
                 "moved": false,
@@ -1088,6 +1180,423 @@ impl Archive {
             "version": current_version,
             "affected_links": affected,
         }))
+    }
+
+    fn affected_links(&self, doc: &Doc) -> Result<Vec<Value>> {
+        Ok(self
+            .index
+            .linking_to(&doc.path)?
+            .into_iter()
+            .filter(|src| *src != doc.id)
+            .filter_map(|src| self.index.doc(&src).ok().flatten())
+            .map(|d| json!({ "reference": d.id, "relative_path": d.path }))
+            .collect())
+    }
+
+    /// The document a request wants out of the way. A reference that now
+    /// leads to the document holding the merged text must not take that one.
+    fn leaving(&mut self, request: &Request) -> Result<Doc> {
+        let doc = self.resolve(request)?;
+        if let Some(reference) = request.str("reference")?
+            && reference != doc.id
+        {
+            return Err(if self.trash.holds(reference) {
+                ArchiveError::Trashed
+            } else {
+                ArchiveError::Removed
+            });
+        }
+        // At the next scan a copy would take over the reference, as if the
+        // document had come back by itself.
+        if self.index.has_copies(&doc.id)? || self.trash.holds(&doc.id) {
+            return Err(ArchiveError::AmbiguousCopy);
+        }
+        Ok(doc)
+    }
+
+    /// None when the file changed after the caller's version was checked;
+    /// it then stays where it was.
+    fn set_aside(&self, doc: &Doc, version: &str, into: Option<&str>) -> Result<Option<PathBuf>> {
+        let from = self.paths.archive_dir().join(&doc.path);
+        let file = self.trash.take(&doc.id, &doc.path, &from)?;
+        // Only the moved file is safe from another write by path.
+        if let Some(moved) = self.trash.find(&doc.id)?
+            && sha256_hex(&moved.bytes) != version
+        {
+            self.trash.put_back(&moved, &from)?;
+            return Ok(None);
+        }
+        self.store.discard(&doc.id, into)?;
+        self.index.remove(&doc.id, &doc.path)?;
+        Ok(Some(file))
+    }
+
+    fn remove(&mut self, request: &Request) -> Result<Value> {
+        self.scan()?;
+        let doc = self.leaving(request)?;
+        let current_version = sha256_hex(&self.current_bytes(&doc)?);
+        let affected = self.affected_links(&doc)?;
+        let Some(version) = request.str("version")? else {
+            return Ok(json!({
+                "removed": false,
+                "reference": doc.id,
+                "relative_path": doc.path,
+                "version": current_version,
+                "affected_links": affected,
+            }));
+        };
+        let file = if version == current_version {
+            self.set_aside(&doc, version, None)?
+        } else {
+            None
+        };
+        let Some(file) = file else {
+            return Ok(json!({
+                "removed": false,
+                "outcome": "stale",
+                "reference": doc.id,
+                "relative_path": doc.path,
+                "current_version": sha256_hex(&self.current_bytes(&doc)?),
+            }));
+        };
+        Ok(json!({
+            "removed": true,
+            "outcome": "applied",
+            "reference": doc.id,
+            "path": file.to_string_lossy(),
+            "relative_path": doc.path,
+            "version": current_version,
+            "affected_links": affected,
+        }))
+    }
+
+    fn sources(&mut self, request: &Request, target: &Doc) -> Result<Vec<Source>> {
+        let mut sources: Vec<Source> = Vec::new();
+        for entry in request.requests("sources")? {
+            let doc = self.leaving(&entry)?;
+            if doc.id == target.id || sources.iter().any(|s| s.doc.id == doc.id) {
+                return Err(ArchiveError::malformed(
+                    "sources must name each document once and not the one that remains",
+                ));
+            }
+            let current_version = sha256_hex(&self.current_bytes(&doc)?);
+            sources.push(Source {
+                doc,
+                current_version,
+                version: entry.str("version")?.map(str::to_string),
+            });
+        }
+        Ok(sources)
+    }
+
+    fn merge(&mut self, request: &Request) -> Result<Value> {
+        self.scan()?;
+        let target = self.resolve(request)?;
+        let sources = self.sources(request, &target)?;
+        let current = self.current_bytes(&target)?;
+        let current_version = sha256_hex(&current);
+        let Some(version) = request.str("version")? else {
+            let sources = sources
+                .iter()
+                .map(|s| {
+                    Ok(json!({
+                        "reference": s.doc.id,
+                        "relative_path": s.doc.path,
+                        "version": s.current_version,
+                        "affected_links": self.affected_links(&s.doc)?,
+                    }))
+                })
+                .collect::<Result<Vec<_>>>()?;
+            return Ok(json!({
+                "merged": false,
+                "reference": target.id,
+                "relative_path": target.path,
+                "version": current_version,
+                "sources": sources,
+            }));
+        };
+        if sources.iter().any(|s| s.version.is_none()) {
+            return Err(ArchiveError::malformed("every source needs a version"));
+        }
+        let fresh = version == current_version;
+        let rewritten = request.str("text")?.is_some() || request.0.contains_key("passage");
+        let revision = if rewritten {
+            Some(self.revision(request, &current, fresh)?)
+        } else {
+            None
+        };
+        if !fresh
+            || sources
+                .iter()
+                .any(|s| s.version.as_ref() != Some(&s.current_version))
+        {
+            let mut response = json!({
+                "merged": false,
+                "outcome": "stale",
+                "reference": target.id,
+                "current_version": current_version,
+                "sources": sources
+                    .iter()
+                    .map(|s| json!({
+                        "reference": s.doc.id,
+                        "relative_path": s.doc.path,
+                        "current_version": s.current_version,
+                    }))
+                    .collect::<Vec<_>>(),
+            });
+            if let Some(revision) = revision {
+                response["proposal"] = json!(self.store.keep_proposal(
+                    &target.id,
+                    &revision.proposal,
+                    now_seconds()
+                )?);
+            }
+            return Ok(response);
+        }
+        // The remaining document first, so that no text is ever only in the
+        // trash if the merge is interrupted.
+        let mut response = if rewritten {
+            self.revise(request)?
+        } else {
+            json!({
+                "outcome": "applied",
+                "reference": target.id,
+                "path": self.absolute(&target.path),
+                "relative_path": target.path,
+                "version": current_version,
+                "unresolved_links": [],
+                "repeat": false,
+            })
+        };
+        if response["outcome"] != "applied" {
+            response["merged"] = json!(false);
+            return Ok(response);
+        }
+        let mut merged = Vec::new();
+        for source in &sources {
+            let mut entry = json!({
+                "reference": source.doc.id,
+                "relative_path": source.doc.path,
+                "affected_links": self.affected_links(&source.doc)?,
+            });
+            // Reported rather than returned: the text is already in place,
+            // and an error would hide that from the caller.
+            let moved = self
+                .carry_over(&source.doc, &target.id, &sources)
+                .and_then(|()| {
+                    self.set_aside(&source.doc, &source.current_version, Some(&target.id))
+                });
+            entry["trashed"] = json!(matches!(moved, Ok(Some(_))));
+            match moved {
+                Ok(Some(_)) => {}
+                Ok(None) => entry["code"] = json!("stale"),
+                Err(error) => entry["code"] = json!(error.code()),
+            }
+            merged.push(entry);
+        }
+        response["merged"] = json!(true);
+        response["sources"] = json!(merged);
+        if response.get("remaining").is_none() {
+            response["unresolved_links"] = json!(self.unresolved(&target.id)?);
+        }
+        Ok(response)
+    }
+
+    /// Everything arrives as a suggestion, even what was decided for the
+    /// source: nobody has decided it for the document that remains.
+    fn carry_over(&self, from: &Doc, to: &str, sources: &[Source]) -> Result<()> {
+        let vocabulary = self.vocabulary_now()?;
+        let classification = self.classification(from, &vocabulary)?;
+        for facet in ["topics", "tags"] {
+            for value in classification.values(facet) {
+                self.store.mark(to, facet, &value, Mark::Caller)?;
+            }
+        }
+        for (other, state) in self.store.pairs_of(&from.id)? {
+            let other = self.followed(&other)?;
+            if state != PairState::Rejected
+                && other != to
+                && sources.iter().all(|s| s.doc.id != other)
+                && self.store.pair(to, &other)?.is_none()
+            {
+                self.store
+                    .set_pair(to, &other, Some(PairState::Suggested))?;
+            }
+        }
+        Ok(())
+    }
+
+    fn split(&mut self, request: &Request, key: &str) -> Result<Value> {
+        let doc = self.resolve(request)?;
+        let version = request.required("version")?;
+        let mut revision = Request(request.0.clone());
+        revision.0.remove("parts");
+        let wanted = request.requests("parts")?;
+        let keyed = |name: &str| format!("{OWN_KEY}split:{key}:{name}");
+        // What a part inherits is settled once: shortening the original can
+        // change it, and a repeat must save the same parts again.
+        let input = receipt_input("split", request);
+        let settled = match self.store.receipt(&keyed("parts"), &input)? {
+            Receipt::Repeat(parts) => Some(parts),
+            Receipt::New | Receipt::Reused => None,
+        };
+        let parts = match &settled {
+            Some(parts) => {
+                Request(Map::from_iter([("parts".into(), parts.clone())])).requests("parts")?
+            }
+            None => wanted
+                .into_iter()
+                .map(|part| self.part_of(&doc, part))
+                .collect::<Result<Vec<_>>>()?,
+        };
+        let shortened = matches!(
+            self.store
+                .receipt(&keyed("original"), &receipt_input("revise", &revision))?,
+            Receipt::Repeat(_)
+        );
+        if !shortened {
+            let current = self.current_bytes(&doc)?;
+            let fresh = sha256_hex(&current) == version;
+            self.revision(&revision, &current, fresh)?;
+            if !fresh {
+                let mut response = self.revise(&revision)?;
+                let mut saved = Vec::new();
+                for (i, part) in parts.iter().enumerate() {
+                    let input = receipt_input("save", part);
+                    if let Receipt::Repeat(part) =
+                        self.store.receipt(&keyed(&i.to_string()), &input)?
+                    {
+                        saved.push(part);
+                    }
+                }
+                response["parts"] = json!(saved);
+                return Ok(response);
+            }
+        }
+        if settled.is_none() {
+            for part in &parts {
+                self.planned(part, "")?;
+            }
+            let settled = json!(parts.iter().map(|p| &p.0).collect::<Vec<_>>());
+            self.store
+                .keep_receipt(&keyed("parts"), &input, &settled, now_seconds())?;
+        }
+        // The parts first, so that no text is ever missing if the split is
+        // interrupted. Keys of their own keep a repeat from saving a part
+        // twice.
+        let mut saved = Vec::new();
+        for (i, mut part) in parts.into_iter().enumerate() {
+            part.0.insert("key".into(), json!(keyed(&i.to_string())));
+            saved.push(self.save_once(part)?);
+        }
+        revision.0.insert("key".into(), json!(keyed("original")));
+        let mut response = self.with_receipt("revise", revision, Self::revise)?;
+        response["parts"] = json!(saved);
+        response["repeat"] = json!(false);
+        Ok(response)
+    }
+
+    fn part_of(&self, doc: &Doc, mut part: Request) -> Result<Request> {
+        if part.str("destination")?.is_none() {
+            let beside = Path::new(&doc.path).with_file_name(document_name(&part)?);
+            part.0.insert("destination".into(), json!(slash(&beside)));
+        }
+        let classification = self.classification(doc, &self.vocabulary_now()?)?;
+        for facet in ["topics", "tags"] {
+            let mut values = classification.values(facet);
+            values.extend(part.strings(facet)?);
+            part.0.insert(facet.into(), json!(values));
+        }
+        let mut related = part.strings("related")?;
+        related.push(doc.id.clone());
+        part.0.insert("related".into(), json!(related));
+        Ok(part)
+    }
+
+    fn trash(&self) -> Result<Value> {
+        let mut found = Vec::new();
+        for trashed in self.trash.all()? {
+            let discarded = self.store.discarded(&trashed.id)?;
+            let (at, into) = discarded.map_or((None, None), |(at, into)| (Some(at), into));
+            let source = String::from_utf8_lossy(&trashed.bytes);
+            let parsed = text::parse(&source);
+            let title = text::field(parsed.front, "title")
+                .or_else(|| text::title(parsed.body))
+                .unwrap_or_else(|| "Untitled".into());
+            found.push((
+                at,
+                json!({
+                    "reference": trashed.id,
+                    "title": title,
+                    "path": trashed.file.to_string_lossy(),
+                    "relative_path": trashed.path,
+                    "version": sha256_hex(&trashed.bytes),
+                    "trashed_at": at.map(|at| rfc3339(at / 1000)),
+                    "merged_into": into,
+                }),
+            ));
+        }
+        found.sort_by_key(|(at, _)| std::cmp::Reverse(*at));
+        let documents: Vec<Value> = found.into_iter().map(|(_, entry)| entry).collect();
+        Ok(json!({ "documents": documents }))
+    }
+
+    fn restore(&mut self, request: &Request) -> Result<Value> {
+        let reference = request.required("reference")?;
+        let trashed = self
+            .trash
+            .find(reference)?
+            .ok_or(ArchiveError::NotInTrash)?;
+        self.scan()?;
+        if self.index.doc(&trashed.id)?.is_some() {
+            return Err(ArchiveError::AmbiguousCopy);
+        }
+        let root = self.paths.archive_dir().to_path_buf();
+        let target = match request.str("destination")? {
+            Some(destination) => {
+                let mut path = relative_destination(destination)?;
+                if destination.ends_with('/') {
+                    path.push(Path::new(&trashed.path).file_name().unwrap_or_default());
+                }
+                markdown_file(&path)?;
+                if root.join(&path).exists() {
+                    return Err(ArchiveError::InvalidDestination(
+                        "a file already exists there".into(),
+                    ));
+                }
+                path
+            }
+            None => free_path(&root, Path::new(&trashed.path)),
+        };
+        inside_archive(&root, &target)?;
+        let to = root.join(&target);
+        std::fs::create_dir_all(to.parent().unwrap_or(&root))?;
+        self.trash.put_back(&trashed, &to)?;
+        let target = slash(&target);
+        self.store.restore(&trashed.id)?;
+        if written_identity(&trashed.bytes).is_none() {
+            self.store.set_path_id(&target, &trashed.id)?;
+        }
+        Ok(self.saved(&trashed.id, &target, &trashed.bytes, false))
+    }
+
+    fn purge(&mut self, request: &Request) -> Result<Value> {
+        let references = request.strings("references")?;
+        if references.is_empty() {
+            return Err(ArchiveError::malformed(
+                "references must name what to erase",
+            ));
+        }
+        if !references.iter().all(|id| self.trash.holds(id)) {
+            return Err(ArchiveError::NotInTrash);
+        }
+        for id in &references {
+            if self.trash.holds(id) {
+                self.trash.erase(id)?;
+            }
+            self.store.forget_texts(id)?;
+        }
+        Ok(json!({ "purged": references }))
     }
 
     fn passage(hit: &Hit, needles: &[String]) -> Value {
@@ -1229,7 +1738,10 @@ impl Archive {
         }
         let (source_id, sources): (Option<String>, Vec<String>) = match request.str("quote")? {
             Some(quote) => (
-                request.str("reference")?.map(str::to_string),
+                request
+                    .str("reference")?
+                    .map(|id| self.followed(id))
+                    .transpose()?,
                 vec![quote.to_string()],
             ),
             None => {
@@ -1462,7 +1974,9 @@ impl Archive {
                     Some(doc) if doc.id.starts_with('p') => {
                         // With a path elsewhere it was moved there, and the
                         // move of the file is still to arrive.
-                        if self.store.path_of_id(&doc.id)?.is_none() {
+                        if self.store.path_of_id(&doc.id)?.is_none()
+                            && self.store.discarded(&doc.id)?.is_none()
+                        {
                             self.store.assume_path_id(&path, &doc.id)?;
                         }
                         doc.id
@@ -1534,8 +2048,9 @@ impl Archive {
             if !hidden(&doc.path) {
                 self.index.remove(id, &doc.path)?;
                 let moved = self.store.path_of_id(id)?.is_some_and(|p| p != doc.path);
-                if moved {
-                    // Its file is still on its way to the new path.
+                if moved || self.store.discarded(id)?.is_some() {
+                    // Its file is still on its way to the new path, or
+                    // someone already decided where it went.
                     self.store.forget_location(id)?;
                 } else {
                     self.store.forget_identity(id, &doc.path)?;
@@ -1547,5 +2062,32 @@ impl Archive {
         self.index.set_ambiguous(&ambiguous)?;
         self.index.set_last_scan(now_seconds())?;
         Ok(scan)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_document_edited_after_its_version_was_checked_is_not_set_aside() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::new(dir.path().join("data"), dir.path().join("archive"));
+        let mut archive = Archive::open(paths).unwrap();
+        let saved = archive.handle("save", json!({ "key": "k", "text": "# Note\n" }));
+        let doc = archive
+            .doc_by_id(saved["reference"].as_str().unwrap())
+            .unwrap();
+        let path = saved["path"].as_str().unwrap();
+        std::fs::write(path, "# Note\n\nA late edit.\n").unwrap();
+        let moved = archive
+            .set_aside(&doc, saved["version"].as_str().unwrap(), None)
+            .unwrap();
+        assert_eq!(moved, None);
+        assert_eq!(
+            std::fs::read_to_string(path).unwrap(),
+            "# Note\n\nA late edit.\n"
+        );
+        assert!(!archive.trash.holds(&doc.id));
     }
 }

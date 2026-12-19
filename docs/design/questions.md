@@ -159,8 +159,8 @@ as a separate dated record linked to the guide. A diary date need not
 be unique. Ask before treating a correction as a new edition.
 
 Allow ordinary relative attachment links. Defer managed attachment
-imports, automatic revision history, enforced immutability, remote
-synchronization and permanent deletion tools. A folder copy can preserve
+imports, automatic revision history, enforced immutability and remote
+synchronization. A folder copy can preserve
 the current collection but cannot recover overwritten versions.
 
 **Decision.** The first version has every operation in the

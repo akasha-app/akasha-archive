@@ -1,6 +1,6 @@
 use crate::error::{ArchiveError, Result};
 use crate::index::{Doc, Hit, Index};
-use crate::paths::{Paths, create_private_dir};
+use crate::paths::{Paths, create_private_dir, own_private_dir};
 use crate::rules::{Classification, Rules, Vocabulary};
 use crate::store::{Mark, PROPOSAL_PREFIX, PairState, RETRY_PERIOD_DAYS, Receipt, Store};
 use crate::text::{self, ID_FIELD, normalize, sha256_hex};
@@ -318,6 +318,8 @@ impl Filters {
 
 impl Archive {
     pub fn open(paths: Paths) -> Result<Self> {
+        own_private_dir(&paths.metadata_dir())?;
+        own_private_dir(&paths.indexes_dir())?;
         let store = Store::open(&paths.metadata_dir())?;
         store.purge_receipts(now_seconds())?;
         let index = Index::open(&paths.index_dir())?;

@@ -58,3 +58,17 @@ fn folders_for_documents_follow_the_users_default_permissions() {
     f.save("k", "# Note\n\nBody.\n", json!({}));
     assert_eq!(mode(&f.root().join("Inbox")), mode(&usual));
 }
+
+#[test]
+fn opening_an_archive_left_open_closes_its_own_data_but_not_the_archive_directory() {
+    let mut f = Fixture::new();
+    let own = f.root().join(".akasha");
+    let indexes = f.dir.path().join("data/archive-index");
+    for dir in [&f.root(), &own, &indexes] {
+        set_mode(dir, 0o755);
+    }
+    f.reopen();
+    assert_eq!(mode(&own), 0o700);
+    assert_eq!(mode(&indexes), 0o700);
+    assert_eq!(mode(&f.root()), 0o755);
+}

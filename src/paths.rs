@@ -38,7 +38,11 @@ impl Paths {
 
     pub fn index_dir(&self) -> PathBuf {
         let key = sha256_hex(self.archive.to_string_lossy().as_bytes());
-        self.data.join("archive-index").join(&key[..16])
+        self.indexes_dir().join(&key[..16])
+    }
+
+    pub(crate) fn indexes_dir(&self) -> PathBuf {
+        self.data.join("archive-index")
     }
 
     pub(crate) fn metadata_dir(&self) -> PathBuf {
@@ -52,6 +56,20 @@ pub(crate) fn create_private_dir(path: &Path) -> std::io::Result<()> {
     #[cfg(unix)]
     std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
     builder.create(path)
+}
+
+pub(crate) fn own_private_dir(path: &Path) -> std::io::Result<()> {
+    create_private_dir(path)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if std::fs::metadata(path)?.permissions().mode() & 0o077 != 0 {
+            // Not an error when it fails: some file systems have no
+            // permissions to change, and the archive must still open there.
+            let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700));
+        }
+    }
+    Ok(())
 }
 
 fn absolute(name: &str, path: PathBuf) -> Result<PathBuf> {

@@ -65,9 +65,10 @@ wrote.
 
 On Unix, the data root, the archive directory, Archive's own data inside
 it and the search indexes are readable only by their owner when Archive
-creates them. A directory that already exists keeps its permissions, so
-a reader can keep an archive in a folder they share; Archive's own data
-and the indexes are still created private.
+creates them. A data root or archive directory that already exists keeps
+its permissions, so a reader can keep an archive in a folder they share.
+Archive's own data and the indexes stay private even then: Archive
+closes them again if it finds them open, where the file system allows.
 
 ## Move and rebuild the collection
 

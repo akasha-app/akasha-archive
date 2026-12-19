@@ -45,7 +45,14 @@ akasha-archive install skills "$HOME/.agents/skills"  # Codex
 
 Archive keeps documents in `~/.local/share/akasha/archive`. Set
 `AKASHA_ARCHIVE` to an absolute directory to keep them somewhere more
-visible.
+visible. On macOS and Linux, Archive creates these directories for your
+account alone. It leaves the permissions of a folder that already exists
+as they are, including an archive an earlier build created open to other
+accounts. To close that one:
+
+```sh
+chmod 700 "$HOME/.local/share/akasha/archive"
+```
 
 ## One evening, three ways back
 

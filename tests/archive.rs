@@ -1,6 +1,7 @@
 mod archive {
     mod fixture;
 
+    mod browsing;
     mod classification;
     mod discovery;
     mod filing;

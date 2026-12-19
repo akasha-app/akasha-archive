@@ -104,6 +104,10 @@ Archive does not rewrite links. Offer to revise the documents in
 
 ## Housekeeping
 
+When the user wants to browse in a Markdown reader, `browse` (with no
+input) writes a page of links per topic and tag under `Browse/`. Never
+edit those pages or save documents there.
+
 `refresh` picks up edits made outside Archive. `status` reports where the
 archive and its index live. When `sources` gives `semantic` as `partial`,
 `embed` finishes the rest; it can take minutes, so run it in the

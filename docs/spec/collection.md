@@ -52,6 +52,20 @@ rename the file.
 
 See [search and discovery](discovery.md) for how readers find records.
 
+## Browse by topic and tag
+
+On request, Archive writes a page of links for each topic and tag under
+`Browse/` in the archive, and one that leads to them all, so that any
+Markdown reader can open a topic and reach every document in it, wherever
+it is filed. A refresh keeps the
+pages current from then on, until the reader deletes them.
+
+The pages are not documents: no lookup returns them and their links do
+not count as backlinks. Archive never overwrites or deletes a page someone
+edited, nor a file the reader put there; it reports them until they are
+moved or deleted. A document the reader keeps under `Browse/` is a document
+like any other.
+
 ## Where the archive lives
 
 One archive directory holds the records and everything that must

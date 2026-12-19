@@ -41,6 +41,11 @@ search. An index alone keeps the tree smaller but loses this way in.
 Keep generated pages out of normal intake. If a reader edits a generated
 page, preserve the edit and flag the conflict before regeneration.
 
+**Decision.** Generate them as recommended
+([decision](../adr/20261220-generate-browsing-pages-as-disposable-files.md)),
+but only once someone asks for them, so an archive nobody browses this way
+gets no extra files. From then on a refresh keeps them current.
+
 **Trade-off.** The default archive sits under the hidden Akasha data
 root, next to Senses and Cortex. That keeps one root to back up and
 needs no setup, but a person browsing their documents will not stumble
@@ -164,10 +169,9 @@ synchronization. A folder copy can preserve
 the current collection but cannot recover overwritten versions.
 
 **Decision.** The first version has every operation in the
-[calling spec](../spec/callers.md). Generated `Browse/` pages and proposed
-moves come later, with the rest
+[calling spec](../spec/callers.md). Proposed moves come later, with the rest
 of what is [not implemented yet](not-implemented.md); until then a reader
-browses folders and moves files with Move.
+moves files with Move.
 
 ## How do these choices interact?
 

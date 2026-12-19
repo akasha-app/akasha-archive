@@ -1,4 +1,5 @@
 mod archive;
+mod browse;
 mod embedder;
 mod error;
 mod index;

@@ -68,3 +68,13 @@ fn receipts_survive_reopening_the_archive() {
     let again = f.save("k1", "# Note\n\nBody.\n", json!({}));
     assert_eq!(again["reference"], first["reference"]);
 }
+
+#[test]
+fn the_key_of_a_refused_save_can_carry_a_corrected_request() {
+    let mut f = Fixture::new();
+    let refused = json!({ "key": "k", "text": "# Note\n", "destination": "../Note.md" });
+    assert_eq!(f.error_code("save", refused), "invalid_destination");
+    let saved = f.save("k", "# Note\n", json!({ "destination": "Note.md" }));
+    assert_eq!(saved["repeat"], false);
+    assert_eq!(f.relative(&saved), "Note.md");
+}

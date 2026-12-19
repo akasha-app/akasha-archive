@@ -105,6 +105,10 @@ fn facet_name(value: &str) -> Result<&'static str> {
     }
 }
 
+fn receipt_input(op: &str, request: &Request) -> String {
+    json!({ "op": op, "request": Value::Object(request.0.clone()) }).to_string()
+}
+
 fn new_id() -> Result<String> {
     let mut bytes = [0u8; 16];
     getrandom::fill(&mut bytes)
@@ -346,10 +350,7 @@ impl Archive {
     fn dispatch(&mut self, op: &str, request: Value) -> Result<Value> {
         let request = Request::new(request)?;
         match op {
-            "save" => {
-                request.required("key")?;
-                self.with_receipt(op, request, Self::save)
-            }
+            "save" => self.save_once(request),
             "revise" => self.with_receipt(op, request, Self::revise),
             "classify" => self.with_receipt(op, request, Self::classify),
             "suggest" => self.with_receipt(op, request, Self::suggest),
@@ -377,8 +378,66 @@ impl Archive {
             Some(Value::String(key)) => key,
             Some(_) => return Err(ArchiveError::malformed("key must be a string")),
         };
-        let input = json!({ "op": op, "request": Value::Object(request.0.clone()) }).to_string();
-        match self.store.receipt(&key, &input)? {
+        let input = receipt_input(op, &request);
+        if let Some(response) = self.repeated(&key, &input)? {
+            return Ok(response);
+        }
+        let response = run(self, &request)?;
+        self.store
+            .keep_receipt(&key, &input, &response, now_seconds())?;
+        Ok(response)
+    }
+
+    fn save_once(&mut self, mut request: Request) -> Result<Value> {
+        let key = request.required("key")?.to_string();
+        request.0.remove("key");
+        let input = receipt_input("save", &request);
+        if let Some(response) = self.repeated(&key, &input)? {
+            return Ok(response);
+        }
+        let (id, written) = match self.store.started_save(&key)? {
+            Some((started, _)) if started != input => return Err(ArchiveError::KeyReused),
+            Some((_, id)) => {
+                let written = self.interrupted_save(&id)?;
+                (id, written)
+            }
+            None => {
+                let id = new_id()?;
+                self.store.start_save(&key, &input, &id, now_seconds())?;
+                (id, None)
+            }
+        };
+        let response = match written {
+            Some(response) => response,
+            None => match self.save(&request, &id) {
+                Ok(response) => response,
+                Err(error) => {
+                    self.store.finish_save(&key)?;
+                    return Err(error);
+                }
+            },
+        };
+        self.store
+            .keep_receipt(&key, &input, &response, now_seconds())?;
+        self.store.finish_save(&key)?;
+        Ok(response)
+    }
+
+    fn interrupted_save(&mut self, id: &str) -> Result<Option<Value>> {
+        self.scan()?;
+        let Some(doc) = self.index.doc(id)? else {
+            if self.store.is_retired(id)? {
+                return Err(ArchiveError::Removed);
+            }
+            return Ok(None);
+        };
+        let bytes = self.current_bytes(&doc)?;
+        Ok(Some(self.saved(id, &doc.path, &bytes, true)))
+    }
+
+    fn repeated(&mut self, key: &str, input: &str) -> Result<Option<Value>> {
+        match self.store.receipt(key, input)? {
+            Receipt::New => Ok(None),
             Receipt::Reused => Err(ArchiveError::KeyReused),
             Receipt::Repeat(mut response) => {
                 response["repeat"] = json!(true);
@@ -390,7 +449,7 @@ impl Archive {
                         response.as_object_mut().map(|r| r.remove("remaining"));
                         response["unresolved_links"] = json!(self.unresolved(&id)?);
                         self.store
-                            .keep_receipt(&key, &input, &response, now_seconds())?;
+                            .keep_receipt(key, input, &response, now_seconds())?;
                     }
                 }
                 if let Some(id) = response["reference"].as_str()
@@ -399,13 +458,7 @@ impl Archive {
                     response["relative_path"] = json!(doc.path);
                     response["path"] = json!(self.absolute(&doc.path));
                 }
-                Ok(response)
-            }
-            Receipt::New => {
-                let response = run(self, &request)?;
-                self.store
-                    .keep_receipt(&key, &input, &response, now_seconds())?;
-                Ok(response)
+                Ok(Some(response))
             }
         }
     }
@@ -565,22 +618,31 @@ impl Archive {
         Ok(topics)
     }
 
-    fn save(&mut self, request: &Request) -> Result<Value> {
+    fn saved(&self, id: &str, path: &str, bytes: &[u8], repeat: bool) -> Value {
+        let mut response = json!({
+            "reference": id,
+            "path": self.absolute(path),
+            "relative_path": path,
+            "version": sha256_hex(bytes),
+            "unresolved_links": [],
+            "repeat": repeat,
+        });
+        self.finish_indexing(id, path, bytes, &mut response);
+        response
+    }
+
+    fn save(&mut self, request: &Request, id: &str) -> Result<Value> {
         let source = request.required("text")?;
         let date = request.date("date")?;
         let kind = request.str("kind")?;
         let topics = self.intended_topics(request.strings("topics")?)?;
         let tags = request.strings("tags")?;
         let related = request.strings("related")?;
-        let id = new_id()?;
-        let hints: Vec<(&str, Option<&str>)> = [
-            (ID_FIELD, Some(id.as_str())),
-            ("date", date),
-            ("kind", kind),
-        ]
-        .into_iter()
-        .filter(|(_, value)| value.is_some())
-        .collect();
+        let hints: Vec<(&str, Option<&str>)> =
+            [(ID_FIELD, Some(id)), ("date", date), ("kind", kind)]
+                .into_iter()
+                .filter(|(_, value)| value.is_some())
+                .collect();
         let content = text::with_fields(source, &hints);
         let title = match request.str("title")? {
             Some(title) => title.to_string(),
@@ -624,28 +686,18 @@ impl Archive {
         let relative = slash(&relative);
         let bytes = content.into_bytes();
         for topic in &topics {
-            self.store.mark(&id, "topics", topic, Mark::Caller)?;
+            self.store.mark(id, "topics", topic, Mark::Caller)?;
         }
         for tag in &tags {
-            self.store.mark(&id, "tags", tag, Mark::Caller)?;
+            self.store.mark(id, "tags", tag, Mark::Caller)?;
         }
         for other in &related {
-            if self.store.pair(&id, other)?.is_none() {
-                self.store
-                    .set_pair(&id, other, Some(PairState::Suggested))?;
+            if self.store.pair(id, other)?.is_none() {
+                self.store.set_pair(id, other, Some(PairState::Suggested))?;
             }
         }
         write_atomically(&root.join(&relative), &bytes)?;
-        let mut response = json!({
-            "reference": id,
-            "path": self.absolute(&relative),
-            "relative_path": relative,
-            "version": sha256_hex(&bytes),
-            "unresolved_links": [],
-            "repeat": false,
-        });
-        self.finish_indexing(&id, &relative, &bytes, &mut response);
-        Ok(response)
+        Ok(self.saved(id, &relative, &bytes, false))
     }
 
     fn read(&mut self, request: &Request) -> Result<Value> {

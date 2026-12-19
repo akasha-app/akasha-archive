@@ -7,8 +7,9 @@ description: Save finished writing in Akasha Archive and find, cite, classify an
 
 Archive keeps finished writing as Markdown files the user owns. Cortex
 keeps what you learned. Save the finished text in Archive; if it is
-worth remembering, record in Cortex that it exists and keep the
-document's `reference` there, never a copy of the text.
+worth remembering, record in Cortex that it exists, never a copy of the
+text. Use `archive:<reference>` as the memory's `source`, with the
+document's `reference`, so a later reader knows that Archive can find it.
 
 Every call is `akasha-archive <operation>` with one JSON request per
 line on stdin. Each request gets one JSON line back. A response with an

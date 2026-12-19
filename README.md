@@ -12,15 +12,14 @@ between versions. What works today:
 | Task | What works |
 | --- | --- |
 | File and organize | Save with or without a destination, apply local rules, track topics, tags and links, preview and perform moves |
-| Search | Match words in English and Japanese, filter by folder, date, kind, topic and tag |
-| Find similar writing | Compare wording with a document, a section or a quote |
+| Search | Match words in English and Japanese, filter by folder, date, kind, topic and tag; with a local model, match meaning across both languages |
+| Find similar writing | Compare wording and meaning with a document, a section or a quote |
 | Explore relationships | Follow links and backlinks, shared topics and tags, confirmed and suggested relationships |
 | Revise | Replace a passage or the whole text, with stale edits kept instead of applied |
 | Remove and restore | Move a document to the trash, bring it back, or erase it for good |
 | Merge and split | Make one document of several, or several of one, with text the caller writes; references to a merged document keep working |
 
-Searching by meaning with local embeddings, generated `Browse/` pages
-and proposed moves are designed but
+Generated `Browse/` pages and proposed moves are designed but
 [not implemented yet](docs/design/not-implemented.md).
 
 ## Install
@@ -50,6 +49,15 @@ To build from source instead, with a current stable Rust and a C compiler:
 
 ```sh
 cargo install --locked --git https://github.com/akasha-app/akasha-archive
+```
+
+This leaves out searching by meaning, which the other two ways include. To
+build it in on macOS or Linux, run this in a clone of the repository. It
+needs `jq` and `xz`, and downloads ONNX Runtime:
+
+```sh
+ORT_LIB_PATH=$(bash scripts/fetch-runtime.sh) \
+  cargo install --locked --path . --features local-search
 ```
 
 To teach an assistant when and how to call the command, install its
@@ -85,6 +93,22 @@ accounts. To close that one:
 ```sh
 chmod 700 "$HOME/.local/share/akasha/archive"
 ```
+
+## Search by meaning
+
+Text search works at once. To also find passages that say the same in
+other words, or in the other language, install the embedding model:
+
+```sh
+akasha-archive install model
+akasha-archive embed < /dev/null
+```
+
+The first command downloads about 130 MB from Hugging Face. The second
+reads the collection on your own computer, which takes minutes for
+thousands of documents; it can be interrupted and continued. Later changes
+are picked up by the lookups themselves. Nothing you wrote leaves the
+computer.
 
 ## One evening, three ways back
 
@@ -174,9 +198,9 @@ adds a citation. If the reader rejects it, Related stops suggesting the
 pair and Similar marks it as rejected, whichever note the lookup starts
 from.
 
-Archive matches wording, not meaning. A search for “preserving night
-vision” does not find the guide, because the guide uses none of those
-words.
+A search for “preserving night vision” finds the guide only with the
+[embedding model](#search-by-meaning), because the guide uses none of
+those words. The result then says that the meaning matched, not the text.
 
 ## Read more
 

@@ -48,6 +48,11 @@ impl Paths {
         self.data.join("archive-index")
     }
 
+    #[cfg(feature = "local-search")]
+    pub(crate) fn models_dir(&self) -> PathBuf {
+        self.data.join("archive-models")
+    }
+
     pub(crate) fn states_dir(&self) -> PathBuf {
         self.data.join("archive-state")
     }

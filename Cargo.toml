@@ -10,14 +10,26 @@ publish = false
 name = "akasha-archive"
 path = "src/main.rs"
 
+[[example]]
+name = "evaluate"
+required-features = ["local-search"]
+
+[features]
+local-search = ["dep:ort", "dep:tempfile", "dep:tokenizers", "dep:ureq"]
+
 [dependencies]
 getrandom = "0.4.4"
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "api-23"], optional = true }
 rusqlite = { version = "0.44.0", features = ["bundled"] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 sha2 = "0.11.3"
+tempfile = { version = "3.27.0", optional = true }
 thiserror = "2.0.21"
+# 1.0.0 pins unicode-normalization to an older release than search uses.
+tokenizers = { version = "0.23.2", default-features = false, features = ["fancy-regex"], optional = true }
 unicode-normalization = "0.1.26"
+ureq = { version = "3.6.0", default-features = false, features = ["rustls"], optional = true }
 
 [dev-dependencies]
 tempfile = "3.27.0"

@@ -15,13 +15,16 @@ fmt:
 fmt-check:
     cargo fmt --all --check
 
-# Lint with every warning as an error.
+# Lint with every warning as an error. Local embeddings are not built on
+# Windows, for which no runtime is pinned.
 lint:
     cargo clippy --all-targets -- -D warnings
+    {{ if os() == "windows" { "" } else { "cargo clippy --all-targets --all-features -- -D warnings" } }}
 
 # Run the tests.
 test:
     cargo test --workspace
+    {{ if os() == "windows" { "" } else { "cargo test --workspace --all-features" } }}
 
 # Stamp a copy of the manifests the way a release does, so a placeholder the
 # release workflow would no longer find fails here, on every OS.

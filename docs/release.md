@@ -3,7 +3,10 @@
 From the root of a clean checkout, enter `nix develop` and run `just ci`.
 On macOS and Linux this builds a test archive in `dist/`, extracts it,
 checks the version and the skill, then saves and finds an invented note in
-a temporary archive. The test archive uses the development toolchain.
+a temporary archive. The test archive uses the development toolchain. It
+links ONNX Runtime statically from the archives pinned in
+`scripts/runtime.json`. After a new version of `ort`, update those pins from
+the manifest of its `ort-sys`, and the notices with them.
 Never upload it.
 
 Keep the package version at `0.0.0`. Choose a new tag such as `v0.1.0` on
@@ -20,7 +23,7 @@ changing the notes.
 
 Verify each checksum and compare `akasha-archive --version` with the tag
 without its leading `v`. Check that the archive contains the skill and no
-documents or databases. The checksums detect corruption. They do not
+documents, databases or model files. The checksums detect corruption. They do not
 authenticate the publisher. No crates are published.
 
 ## macOS signing

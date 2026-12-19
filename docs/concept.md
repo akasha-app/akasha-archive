@@ -40,8 +40,7 @@ suggest connections and correct classifications. Archive applies local
 rules even when nobody supplies hints.
 
 Writing and interpreting prose belong to callers. An optional local
-embedding model is meant to help find passages expressed in different
-words. A close match gives the reader something to inspect. It cannot
+embedding model helps find passages expressed in different words. A close match gives the reader something to inspect. It cannot
 decide where a document belongs or what its author meant.
 
 Senses handles incoming material. Cortex supports agent recall. Archive

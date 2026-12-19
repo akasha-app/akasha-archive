@@ -5,30 +5,6 @@ What Archive is meant to do and the command does not do today. The
 these is built, its promises move there. The reasons and open choices are
 in the [design review](questions.md).
 
-## Semantic search
-
-Optional local embeddings would let Search and Similar find passages
-phrased differently from the query. Decided in
-[make vector search optional and local](../adr/20261217-make-vector-search-optional-and-local.md),
-but no model has been evaluated or selected. Today a lookup restricted to
-semantic matches fails and every other lookup uses text alone.
-
-It should keep these promises:
-
-- Embedding documents and queries runs on the reader's machine without
-  network access. Saving never depends on it.
-- Hybrid search combines text and semantic matches into one list. A
-  selective filter does not hide semantic matches that satisfy it.
-- A normal lookup continues with text while embeddings are disabled,
-  missing, unusable or being rebuilt, and says that coverage is partial.
-- Semantic matches come only from vectors the configured model produced.
-  After a refresh, an edited section cannot match through its obsolete
-  vector.
-- Semantic candidates exist only for the lookup that produced them, so
-  organizing gives the same results with or without embeddings.
-- Discarding vectors or changing models never changes the originals,
-  their paths or editorial decisions.
-
 ## Pages for browsing
 
 Generated Markdown lists under `Browse/` would let someone open a topic

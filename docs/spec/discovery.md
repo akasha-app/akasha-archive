@@ -1,11 +1,8 @@
 # Search and discovery
 
-Readers search the collection by its text. Archive returns original
-passages and references. The caller interprets them.
-
-Archive has no semantic search. A lookup restricted to semantic matches
-reports that it is unavailable instead of silently substituting text
-matches.
+Readers search the collection by its text and, once a local model is
+installed, by its meaning. Archive returns original passages and
+references. The caller interprets them.
 
 ## Search, similar and related
 
@@ -14,7 +11,8 @@ matches.
   topic and tag.
 - **Similar** starts with a document, or with one of its passages
   that the caller quotes or names by its heading. It finds other
-  documents with similar wording. No pre-existing link is required.
+  documents with similar wording or meaning. No pre-existing link is
+  required.
 - **Related** starts with a document and shows links to other records,
   backlinks, confirmed relationships, documents sharing a topic or tag,
   and relationships a caller suggested. Unresolved links remain visible.
@@ -23,6 +21,32 @@ A text search finds a query of any length that appears verbatim within a
 line of a document's prose, in Japanese as in English, ignoring case and
 differences between full-width and half-width forms. When no document
 contains the whole query, Search returns those that share its words.
+
+## Search by meaning
+
+With the model installed, Search and Similar also find passages that say
+the same in other words, in English or Japanese, whichever of the two
+the query uses. Both kinds of match come in one list, and each result says
+which kind found it. A filter applies before the closest passages are
+chosen, so it never hides a semantic match that satisfies it. A caller can
+restrict a lookup to either kind.
+
+The model runs on the reader's machine. Installing it is the only step
+that uses the network. Saving, organizing and finding by text work the
+same without it.
+
+The collection has to be embedded once, which takes minutes for thousands
+of documents. Embedding can be interrupted and continued. A lookup embeds
+a few new or edited passages itself; when more are waiting, it answers
+from what is embedded and says that the coverage is partial. A passage
+never matches through the meaning of an earlier version of its text or
+through another model.
+
+When the model is missing or does not work, an ordinary lookup goes on
+with text alone and says so. A lookup restricted to semantic matches
+reports that it is unavailable instead of substituting text matches.
+
+## Filters
 
 Filters match a document's current classification: explicit
 assignments and the writer's, callers' and rules' values nobody rejected.
@@ -71,4 +95,5 @@ results.
 ## Local data
 
 Discovery runs on the reader's machine without network access. It needs
-no separately running service and no Cortex store.
+no separately running service and no Cortex store. Purging a document
+erases what was computed from its text.

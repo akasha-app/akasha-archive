@@ -1,3 +1,5 @@
+#[cfg(feature = "local-search")]
+use akasha_archive::install_model;
 use akasha_archive::{Archive, ArchiveError, Paths};
 use serde_json::{Deserializer, Value, json};
 use std::io::{BufReader, BufWriter, Write};
@@ -8,11 +10,12 @@ const SKILL: &str = include_str!("../skills/akasha-archive/SKILL.md");
 
 const USAGE: &str = "usage: akasha-archive <operation> < requests.json
        akasha-archive install skills <dir>
+       akasha-archive install model
        akasha-archive --version
 
 operations: save read revise search similar related classify suggest decide
             move remove merge split trash restore purge vocabulary refresh
-            status";
+            embed status";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -42,22 +45,25 @@ fn version() -> ExitCode {
 
 fn install(args: &[&str]) -> ExitCode {
     let result = match args {
-        ["skills", dir] => install_skills(Path::new(dir)),
+        ["skills", dir] => install_skills(Path::new(dir)).map(|()| "akasha-archive"),
+        ["model"] => Paths::from_env().and_then(|paths| install_model(&paths)),
         _ => Err(ArchiveError::Malformed(
-            "install takes `skills` and a directory".into(),
+            "install takes `skills` and a directory, or `model`".into(),
         )),
     };
     let (response, code) = match result {
-        Ok(()) => (
-            json!({ "installed": ["akasha-archive"] }),
-            ExitCode::SUCCESS,
-        ),
+        Ok(name) => (json!({ "installed": [name] }), ExitCode::SUCCESS),
         Err(error) => (error.to_response(), ExitCode::FAILURE),
     };
     match writeln!(std::io::stdout(), "{response}") {
         Ok(()) => code,
         Err(_) => ExitCode::FAILURE,
     }
+}
+
+#[cfg(not(feature = "local-search"))]
+fn install_model(_: &Paths) -> Result<&'static str, ArchiveError> {
+    Err(ArchiveError::SemanticUnavailable)
 }
 
 fn install_skills(dir: &Path) -> Result<(), ArchiveError> {

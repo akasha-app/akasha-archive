@@ -56,6 +56,41 @@ fn interrupt_save(data: &std::path::Path, request: &Value, written: &std::path::
     assert_eq!(answer, "", "the save answered before it was interrupted");
 }
 
+#[cfg(not(feature = "local-search"))]
+#[test]
+fn a_build_without_embeddings_says_the_model_cannot_be_used() {
+    let dir = tempfile::tempdir().unwrap();
+    let output = run(dir.path(), &["install", "model"], "");
+    assert!(!output.status.success());
+    assert_eq!(lines(&output)[0]["error"]["code"], "semantic_unavailable");
+}
+
+#[cfg(feature = "local-search")]
+#[test]
+fn installing_the_model_refuses_files_that_are_not_the_expected_ones() {
+    let dir = tempfile::tempdir().unwrap();
+    let model = dir
+        .path()
+        .join("archive-models")
+        .join("multilingual-e5-small-int8");
+    std::fs::create_dir_all(&model).unwrap();
+    std::fs::write(model.join("model.onnx"), "not a model").unwrap();
+    std::fs::write(model.join("tokenizer.json"), "{}").unwrap();
+    let output = run(dir.path(), &["install", "model"], "");
+    assert!(!output.status.success());
+    assert_eq!(lines(&output)[0]["error"]["code"], "install_error");
+    // A lookup goes on with text alone.
+    run(
+        dir.path(),
+        &["save"],
+        r##"{"key": "k", "text": "# Note\n\nA scarf.\n"}"##,
+    );
+    let output = run(dir.path(), &["search"], r#"{"query": "scarf"}"#);
+    let found = &lines(&output)[0];
+    assert_eq!(found["results"].as_array().unwrap().len(), 1);
+    assert_eq!(found["sources"]["semantic"], "unavailable");
+}
+
 fn lines(output: &Output) -> Vec<Value> {
     String::from_utf8(output.stdout.clone())
         .unwrap()

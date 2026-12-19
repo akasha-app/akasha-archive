@@ -17,6 +17,11 @@ The archive directory holds no database. Each computer appends the
 choices made on it to a text file that no other computer writes. Every
 computer combines all of these files, and the later choice wins.
 
+What a computer concludes from the files it sees, such as an identity for
+a document without one or the removal of a document, can be wrong while
+files are still arriving. Such a conclusion yields to a move that a caller
+asked for, whichever came later.
+
 ## Alternatives considered
 
 - Leave the choices out of the directory. Documents would synchronize,

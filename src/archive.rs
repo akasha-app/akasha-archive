@@ -538,7 +538,7 @@ impl Archive {
         } else {
             candidate
         };
-        self.store.set_path_id(path, &id)?;
+        self.store.assume_path_id(path, &id)?;
         Ok(id)
     }
 
@@ -1460,7 +1460,11 @@ impl Archive {
                 // reached it for a removed one. Here it never went away.
                 None => match self.index.doc_at(&path)? {
                     Some(doc) if doc.id.starts_with('p') => {
-                        self.store.set_path_id(&path, &doc.id)?;
+                        // With a path elsewhere it was moved there, and the
+                        // move of the file is still to arrive.
+                        if self.store.path_of_id(&doc.id)?.is_none() {
+                            self.store.assume_path_id(&path, &doc.id)?;
+                        }
                         doc.id
                     }
                     _ => self.assign_identity(&path)?,
@@ -1520,7 +1524,7 @@ impl Archive {
             // A file this computer never saw may still be on its way here.
             let seen = self.store.location(&id)?.is_some();
             if seen && !by_id.contains_key(&id) && !indexed.contains_key(&id) && !hidden(&path) {
-                self.store.forget_identity(&id)?;
+                self.store.forget_identity(&id, &path)?;
             }
         }
         for (id, doc) in &indexed {
@@ -1529,7 +1533,13 @@ impl Archive {
             }
             if !hidden(&doc.path) {
                 self.index.remove(id, &doc.path)?;
-                self.store.forget_identity(id)?;
+                let moved = self.store.path_of_id(id)?.is_some_and(|p| p != doc.path);
+                if moved {
+                    // Its file is still on its way to the new path.
+                    self.store.forget_location(id)?;
+                } else {
+                    self.store.forget_identity(id, &doc.path)?;
+                }
                 scan.removed
                     .push(json!({ "relative_path": doc.path, "reference": id }));
             }

@@ -83,7 +83,9 @@ files. Choices made apart are all kept, and where two contradict each
 other the later one wins.
 
 Archive takes in what arrived when a command starts and on a refresh. A
-document that has not arrived yet is not treated as removed. When the
+document that has not arrived yet is not treated as removed, and one moved
+on another computer keeps its reference in whatever order the files
+arrive. When the
 service sets aside a second copy of a document edited on two computers,
 a refresh reports it like any other
 [copy](editing.md#refresh-after-a-direct-edit).

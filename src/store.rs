@@ -201,7 +201,12 @@ impl Store {
             found.push(Decision::Identify { path, id });
         }
         let mut retired = self.db.prepare("SELECT id FROM retired ORDER BY rowid")?;
-        for row in retired.query_map([], |row| Ok(Decision::Retire { id: row.get(0)? }))? {
+        for row in retired.query_map([], |row| {
+            Ok(Decision::Retire {
+                id: row.get(0)?,
+                path: None,
+            })
+        })? {
             found.push(row?);
         }
         Ok(found)
@@ -354,7 +359,20 @@ impl Store {
                     [path, id],
                 )?;
             }
-            Decision::Retire { id } => {
+            Decision::Assume { path, id } => {
+                if self.path_id(path)?.is_none() && self.path_of_id(id)?.is_none() {
+                    self.db.execute("DELETE FROM retired WHERE id = ?1", [id])?;
+                    self.db.execute(
+                        "INSERT INTO path_ids (path, id) VALUES (?1, ?2)",
+                        [path, id],
+                    )?;
+                }
+            }
+            Decision::Retire { id, path } => {
+                let placed = self.path_of_id(id)?;
+                if path.is_some() && placed.is_some() && placed != *path {
+                    return Ok(());
+                }
                 self.db
                     .execute("DELETE FROM path_ids WHERE id = ?1", [id])?;
                 self.db
@@ -647,10 +665,25 @@ impl Store {
         })
     }
 
-    pub fn forget_identity(&self, id: &str) -> Result<()> {
+    pub fn assume_path_id(&self, path: &str, id: &str) -> Result<()> {
+        self.record(Decision::Assume {
+            path: path.into(),
+            id: id.into(),
+        })
+    }
+
+    pub fn forget_location(&self, id: &str) -> Result<()> {
         self.db
             .execute("DELETE FROM locations WHERE id = ?1", [id])?;
-        self.record(Decision::Retire { id: id.into() })
+        Ok(())
+    }
+
+    pub fn forget_identity(&self, id: &str, path: &str) -> Result<()> {
+        self.forget_location(id)?;
+        self.record(Decision::Retire {
+            id: id.into(),
+            path: Some(path.into()),
+        })
     }
 
     pub fn path_ids(&self) -> Result<Vec<(String, String)>> {

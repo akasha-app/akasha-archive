@@ -39,8 +39,18 @@ pub(crate) enum Decision {
         path: String,
         id: String,
     },
+    /// An identity given to a file that had none. It is a guess from the
+    /// files present on one computer, so it yields to any other placement.
+    Assume {
+        path: String,
+        id: String,
+    },
+    /// A document that was no longer at `path`. One known to be elsewhere
+    /// has only moved.
     Retire {
         id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        path: Option<String>,
     },
 }
 

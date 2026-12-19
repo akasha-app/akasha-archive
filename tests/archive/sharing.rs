@@ -154,6 +154,88 @@ fn a_document_still_on_its_way_is_not_taken_for_a_removed_one() {
 }
 
 #[test]
+fn a_moved_document_keeps_its_reference_in_whatever_order_the_move_arrives() {
+    let orders = [
+        ["choices", "new file", "removal"],
+        ["choices", "removal", "new file"],
+        ["new file", "choices", "removal"],
+        ["new file", "removal", "choices"],
+        ["removal", "choices", "new file"],
+        ["removal", "new file", "choices"],
+    ];
+    for order in orders {
+        let dir = tempfile::tempdir().unwrap();
+        let (home, work) = (
+            Computer::new(dir.path(), "home"),
+            Computer::new(dir.path(), "work"),
+        );
+        std::fs::write(home.root.join("Old.md"), "# Plain\n\nBody.\n").unwrap();
+        let plain = home.ok("read", json!({ "path": "Old.md" }));
+        let reference = &plain["reference"];
+        home.ok("decide", tag(reference, "confirm", "frost"));
+        home.send_to(&work);
+        assert_eq!(work.tags(reference), vec!["frost"]);
+        home.ok(
+            "move",
+            json!({ "reference": reference, "destination": "New.md", "version": plain["version"] }),
+        );
+
+        for arrival in order {
+            match arrival {
+                "choices" => {
+                    home.send_to(&work);
+                    if order.iter().position(|a| *a == "new file")
+                        > order.iter().position(|a| *a == "choices")
+                    {
+                        std::fs::remove_file(work.root.join("New.md")).unwrap();
+                    }
+                }
+                "new file" => {
+                    std::fs::copy(home.root.join("New.md"), work.root.join("New.md")).unwrap();
+                }
+                _ => std::fs::remove_file(work.root.join("Old.md")).unwrap(),
+            }
+            work.ok("refresh", json!({}));
+        }
+
+        work.send_to(&home);
+        for computer in [&home, &work] {
+            computer.ok("refresh", json!({}));
+            let read = computer.ok("read", json!({ "path": "New.md" }));
+            assert_eq!(&read["reference"], reference, "{order:?}");
+            assert_eq!(computer.tags(reference), vec!["frost"], "{order:?}");
+        }
+    }
+}
+
+#[test]
+fn a_moved_document_that_is_deleted_later_is_removed_everywhere() {
+    let dir = tempfile::tempdir().unwrap();
+    let (home, work) = (
+        Computer::new(dir.path(), "home"),
+        Computer::new(dir.path(), "work"),
+    );
+    std::fs::write(home.root.join("Old.md"), "# Plain\n\nBody.\n").unwrap();
+    let plain = home.ok("read", json!({ "path": "Old.md" }));
+    home.ok(
+        "move",
+        json!({ "reference": plain["reference"], "destination": "New.md", "version": plain["version"] }),
+    );
+    home.send_to(&work);
+    work.ok("refresh", json!({}));
+    for computer in [&home, &work] {
+        std::fs::remove_file(computer.root.join("New.md")).unwrap();
+        computer.ok("refresh", json!({}));
+    }
+    std::fs::write(home.root.join("New.md"), "# Another\n").unwrap();
+    let another = home.ok("read", json!({ "path": "New.md" }));
+    assert_ne!(another["reference"], plain["reference"]);
+    home.send_to(&work);
+    let there = work.ok("read", json!({ "path": "New.md" }));
+    assert_eq!(there["reference"], another["reference"]);
+}
+
+#[test]
 fn a_copy_set_aside_by_the_synchronizing_service_is_reported_not_preferred() {
     let dir = tempfile::tempdir().unwrap();
     let (home, work) = (

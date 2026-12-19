@@ -1,0 +1,12 @@
+{
+  "name": "akasha-archive",
+  "description": "Teaches an agent to save, find, cite and revise finished writing with the akasha-archive CLI",
+  "author": {
+    "name": "akasha-app",
+    "url": "https://github.com/akasha-app"
+  },
+  "homepage": "https://github.com/akasha-app/akasha-archive",
+  "repository": "https://github.com/akasha-app/akasha-archive",
+  "license": "MIT",
+  "keywords": ["documents", "search", "akasha"]
+}

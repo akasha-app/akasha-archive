@@ -40,7 +40,8 @@ invented examples only.
 | `docs/` | concept, design questions, ADRs and specs |
 | `src/` | the library and the `akasha-archive` command |
 | `tests/` | behaviour tests for the library and the command |
-| `skills/` | the agent skill the command installs |
+| `skills/` | the agent skill, carried by the plugin and written by `install skills` |
+| `.claude-plugin/` | the marketplace Claude Code and Codex read, whose one plugin is this repository |
 | `scripts/` | the version stamp the release runs and `just ci` checks |
 | `.github/` | CI workflows |
 
@@ -75,6 +76,6 @@ Scoped Commits:
 | `spec` | `docs/spec/` |
 | `docs` | README, concept, design questions and writing conventions |
 | `archive` | `src/`, `tests/` |
-| `skills` | `skills/` |
+| `skills` | `skills/`, `.claude-plugin/` |
 | `build` | `Cargo.toml`, `flake.nix`, `justfile`, toolchain, `scripts/` |
 | `ci` | `.github/workflows/` |

@@ -36,11 +36,26 @@ cargo install --locked --git https://github.com/akasha-app/akasha-archive
 ```
 
 To teach an assistant when and how to call the command, install its
-skill:
+skill. This repository is also a plugin marketplace that carries it. In
+Claude Code:
+
+```
+/plugin install akasha-archive --marketplace akasha-app/akasha-archive
+```
+
+For Codex:
 
 ```sh
-akasha-archive install skills "$HOME/.claude/skills"  # Claude Code
-akasha-archive install skills "$HOME/.agents/skills"  # Codex
+codex plugin marketplace add akasha-app/akasha-archive
+codex plugin add akasha-archive@akasha-archive
+```
+
+For another assistant or a single project, the command can write the skill
+it was built with into a directory. Use either this or the plugin, or the
+assistant sees the skill twice:
+
+```sh
+akasha-archive install skills .agents/skills
 ```
 
 Archive keeps documents in `~/.local/share/akasha/archive`. Set

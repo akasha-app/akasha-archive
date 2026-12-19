@@ -277,3 +277,16 @@ fn an_install_that_cannot_write_or_names_no_directory_answers_with_an_error() {
         assert_eq!(responses[0]["error"]["code"], code);
     }
 }
+
+#[test]
+fn the_version_is_printed_without_touching_the_archive() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("data");
+    let output = run(&data, &["--version"], "");
+    assert!(output.status.success());
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        format!("akasha-archive {}\n", env!("CARGO_PKG_VERSION"))
+    );
+    assert!(!data.exists());
+}

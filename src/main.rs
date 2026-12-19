@@ -8,6 +8,7 @@ const SKILL: &str = include_str!("../skills/akasha-archive/SKILL.md");
 
 const USAGE: &str = "usage: akasha-archive <operation> < requests.json
        akasha-archive install skills <dir>
+       akasha-archive --version
 
 operations: save read revise search similar related classify suggest decide
             move remove merge split trash restore purge vocabulary refresh
@@ -22,11 +23,20 @@ fn main() -> ExitCode {
         .as_slice()
     {
         ["install", rest @ ..] => install(rest),
+        ["--version"] => version(),
         [op] if !op.starts_with('-') => serve(op),
         _ => {
             eprintln!("{USAGE}");
             ExitCode::from(2)
         }
+    }
+}
+
+fn version() -> ExitCode {
+    let version = env!("CARGO_PKG_VERSION");
+    match writeln!(std::io::stdout(), "akasha-archive {version}") {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(_) => ExitCode::FAILURE,
     }
 }
 

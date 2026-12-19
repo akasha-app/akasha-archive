@@ -9,6 +9,7 @@ in [calling Archive](callers.md).
 ```sh
 akasha-archive <operation> < requests.json
 akasha-archive install skills <dir>
+akasha-archive --version
 ```
 
 The operation is one of `save`, `read`, `revise`, `search`, `similar`,
@@ -24,6 +25,8 @@ parsed.
 reading stdin and answers `{"installed": ["akasha-archive"]}`. It leaves
 an identical file alone, with the same answer, and refuses with
 `skill_conflict`, without writing, when the file there differs.
+
+`--version` prints the command's name and version.
 
 Any other arguments print the usage and fail without reading stdin.
 

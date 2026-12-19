@@ -37,12 +37,12 @@ invented examples only.
 
 | Path | What lives there |
 | --- | --- |
-| `docs/` | concept, design questions, ADRs and specs |
+| `docs/` | concept, design questions, ADRs, specs and the release procedure |
 | `src/` | the library and the `akasha-archive` command |
 | `tests/` | behaviour tests for the library and the command |
 | `skills/` | the agent skill, carried by the plugin and written by `install skills` |
 | `.claude-plugin/` | the marketplace Claude Code and Codex read, whose one plugin is this repository |
-| `scripts/` | the version stamp the release runs and `just ci` checks |
+| `scripts/` | packaging, signing and version stamping used by `just` and the release |
 | `.github/` | CI workflows |
 
 ## Language
@@ -77,5 +77,6 @@ Scoped Commits:
 | `docs` | README, concept, design questions and writing conventions |
 | `archive` | `src/`, `tests/` |
 | `skills` | `skills/`, `.claude-plugin/` |
-| `build` | `Cargo.toml`, `flake.nix`, `justfile`, toolchain, `scripts/` |
-| `ci` | `.github/workflows/` |
+| `build` | `Cargo.toml`, `flake.nix`, `justfile`, toolchain |
+| `ci` | `.github/workflows/ci.yml` |
+| `release` | `.github/workflows/release.yml`, `scripts/`, `docs/release.md` |

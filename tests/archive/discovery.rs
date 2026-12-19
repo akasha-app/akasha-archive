@@ -320,3 +320,112 @@ fn a_link_to_a_copy_awaiting_review_is_listed_as_unresolved() {
     let related = f.ok("related", json!({ "reference": index["reference"] }));
     assert_eq!(related["unresolved"], json!(["Copy.md"]));
 }
+
+#[test]
+fn a_double_bracket_link_finds_a_document_by_its_file_name_wherever_it_is() {
+    let mut f = Fixture::new();
+    let guide = f.save(
+        "g",
+        "# Field guide\n\nLamps.\n",
+        json!({ "destination": "Guides/" }),
+    );
+    let diary = f.save(
+        "d",
+        "# Diary\n\nSee [[Field guide]], [[field GUIDE#Lamps|the lamps]] and ![[Guides/Field guide]].\n",
+        json!({}),
+    );
+    assert_eq!(diary["unresolved_links"], json!([]));
+    let related = f.ok("related", json!({ "reference": diary["reference"] }));
+    assert_eq!(related["links"].as_array().unwrap().len(), 1);
+    assert_eq!(related["links"][0]["reference"], guide["reference"]);
+    let back = f.ok("related", json!({ "reference": guide["reference"] }));
+    assert_eq!(back["backlinks"][0]["reference"], diary["reference"]);
+}
+
+#[test]
+fn a_double_bracket_link_survives_a_move_of_its_target() {
+    let mut f = Fixture::new();
+    let guide = f.save("g", "# 観測の手引き\n\nLamps.\n", json!({}));
+    let diary = f.save("d", "# Diary\n\nSee [[観測の手引き]].\n", json!({}));
+    f.ok(
+        "move",
+        json!({ "reference": guide["reference"], "destination": "Guides/", "version": guide["version"] }),
+    );
+    let related = f.ok("related", json!({ "reference": diary["reference"] }));
+    assert_eq!(
+        related["links"][0]["relative_path"],
+        "Guides/観測の手引き.md"
+    );
+}
+
+#[test]
+fn a_double_bracket_link_resolves_once_its_target_is_written() {
+    let mut f = Fixture::new();
+    let diary = f.save("d", "# Diary\n\nSee [[Later]].\n", json!({}));
+    assert_eq!(diary["unresolved_links"], json!(["[[Later]]"]));
+    let later = f.save("l", "# Later\n\nHere.\n", json!({}));
+    let related = f.ok("related", json!({ "reference": diary["reference"] }));
+    assert_eq!(related["links"][0]["reference"], later["reference"]);
+    assert_eq!(related["unresolved"], json!([]));
+}
+
+#[test]
+fn a_double_bracket_link_that_fits_two_documents_stays_unresolved() {
+    let mut f = Fixture::new();
+    let one = f.save("1", "# Plan\n\nOne.\n", json!({ "destination": "A/" }));
+    f.save("2", "# Plan\n\nTwo.\n", json!({ "destination": "B/" }));
+    let diary = f.save("d", "# Diary\n\n[[Plan]] and [[A/Plan]].\n", json!({}));
+    assert_eq!(diary["unresolved_links"], json!(["[[Plan]]"]));
+    let related = f.ok("related", json!({ "reference": diary["reference"] }));
+    assert_eq!(related["links"].as_array().unwrap().len(), 1);
+    assert_eq!(related["links"][0]["reference"], one["reference"]);
+    let two = f.ok("related", json!({ "path": "B/Plan.md" }));
+    assert_eq!(two["backlinks"], json!([]));
+}
+
+#[test]
+fn a_document_is_no_backlink_target_of_a_path_that_fits_another_as_well() {
+    let mut f = Fixture::new();
+    std::fs::create_dir_all(f.root().join("Guides")).unwrap();
+    for name in ["A", "\u{ff21}"] {
+        std::fs::write(f.root().join(format!("Guides/{name}.md")), "# Guide\n").unwrap();
+    }
+    f.ok("refresh", json!({}));
+    let diary = f.save("d", "# Diary\n\n[[Guides/A]].\n", json!({}));
+    assert_eq!(diary["unresolved_links"], json!(["[[Guides/A]]"]));
+    let one = f.ok("related", json!({ "path": "Guides/A.md" }));
+    assert_eq!(one["backlinks"], json!([]));
+}
+
+#[test]
+fn double_brackets_inside_code_are_not_links() {
+    let mut f = Fixture::new();
+    for (key, text) in [
+        ("c", "Use `[[bin]]`.\n\n```toml\n[[example]]\n```\n"),
+        ("n", "````markdown\n```\n[[a]]\n```\n[[b]]\n````\n"),
+        ("i", "```\n```toml\n[[a]]\n```\n"),
+        ("t", "~~~\n```\n[[a]]\n~~~\n"),
+    ] {
+        let saved = f.save(key, &format!("# Config\n\n{text}"), json!({}));
+        assert_eq!(saved["unresolved_links"], json!([]), "{text}");
+    }
+    let after = f.save("o", "# Use\n\n````\n```\n````\n[[after]]\n", json!({}));
+    assert_eq!(after["unresolved_links"], json!(["[[after]]"]));
+}
+
+#[test]
+fn an_index_from_an_earlier_build_is_rebuilt() {
+    let mut f = Fixture::new();
+    f.save("g", "# Guide\n\nLamps.\n", json!({}));
+    let diary = f.save("d", "# Diary\n\nSee [[Guide]].\n", json!({}));
+    let index = Fixture::paths_in(f.dir.path())
+        .index_dir()
+        .join("index.sqlite3");
+    rusqlite::Connection::open(index)
+        .unwrap()
+        .execute_batch("DELETE FROM links; PRAGMA user_version = 0;")
+        .unwrap();
+    f.reopen();
+    let related = f.ok("related", json!({ "reference": diary["reference"] }));
+    assert_eq!(related["links"].as_array().unwrap().len(), 1);
+}

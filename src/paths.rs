@@ -37,12 +37,23 @@ impl Paths {
     }
 
     pub fn index_dir(&self) -> PathBuf {
-        let key = sha256_hex(self.archive.to_string_lossy().as_bytes());
-        self.indexes_dir().join(&key[..16])
+        self.indexes_dir().join(self.archive_key())
+    }
+
+    fn archive_key(&self) -> String {
+        sha256_hex(self.archive.to_string_lossy().as_bytes())[..16].to_string()
     }
 
     pub(crate) fn indexes_dir(&self) -> PathBuf {
         self.data.join("archive-index")
+    }
+
+    pub(crate) fn states_dir(&self) -> PathBuf {
+        self.data.join("archive-state")
+    }
+
+    pub(crate) fn state_dir(&self) -> PathBuf {
+        self.states_dir().join(self.archive_key())
     }
 
     pub(crate) fn metadata_dir(&self) -> PathBuf {

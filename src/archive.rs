@@ -324,7 +324,8 @@ impl Archive {
     pub fn open(paths: Paths) -> Result<Self> {
         own_private_dir(&paths.metadata_dir())?;
         own_private_dir(&paths.indexes_dir())?;
-        let store = Store::open(&paths.metadata_dir())?;
+        own_private_dir(&paths.states_dir())?;
+        let store = Store::open(&paths.state_dir(), &paths.metadata_dir(), &new_id()?)?;
         store.purge_receipts(now_seconds())?;
         let index = Index::open(&paths.index_dir())?;
         let rules = Rules::load(&paths.metadata_dir())?;
@@ -537,7 +538,7 @@ impl Archive {
         } else {
             candidate
         };
-        self.store.set_path_id(path, &id)?;
+        self.store.assume_path_id(path, &id)?;
         Ok(id)
     }
 
@@ -1300,7 +1301,9 @@ impl Archive {
         for link in self.index.links_from(&doc.id)? {
             match link.target.as_deref() {
                 Some(target) if self.resolves(Some(target))? => {
-                    if let Some(d) = self.index.doc_at(target)? {
+                    if let Some(d) = self.index.doc_at(target)?
+                        && !links.contains(&entry(&d))
+                    {
                         links.push(entry(&d));
                     }
                 }
@@ -1407,6 +1410,7 @@ impl Archive {
     }
 
     fn scan(&mut self) -> Result<Scan> {
+        self.store.take_in()?;
         let root = self.paths.archive_dir().to_path_buf();
         create_private_dir(&root)?;
         let mut scan = Scan::default();
@@ -1452,7 +1456,19 @@ impl Archive {
         for (path, bytes) in files {
             let id = match self.identity(&bytes, &path)? {
                 Some(id) => id,
-                None => self.assign_identity(&path)?,
+                // Another computer may have taken a file that had not
+                // reached it for a removed one. Here it never went away.
+                None => match self.index.doc_at(&path)? {
+                    Some(doc) if doc.id.starts_with('p') => {
+                        // With a path elsewhere it was moved there, and the
+                        // move of the file is still to arrive.
+                        if self.store.path_of_id(&doc.id)?.is_none() {
+                            self.store.assume_path_id(&path, &doc.id)?;
+                        }
+                        doc.id
+                    }
+                    _ => self.assign_identity(&path)?,
+                },
             };
             by_id.entry(id).or_default().push((path, bytes));
         }
@@ -1471,6 +1487,9 @@ impl Archive {
             };
             let original = last_path
                 .and_then(|last| copies.iter().position(|(p, _)| *p == last))
+                // A synchronizing service names the copy it sets aside after
+                // the original, with something added.
+                .or_else(|| (0..copies.len()).min_by_key(|i| copies[*i].0.len()))
                 .unwrap_or(0);
             let (path, bytes) = copies.remove(original);
             for (copy, _) in copies {
@@ -1502,8 +1521,10 @@ impl Archive {
                     .any(|d| d.is_empty() || path.starts_with(&format!("{d}/")))
         };
         for (path, id) in self.store.path_ids()? {
-            if !by_id.contains_key(&id) && !indexed.contains_key(&id) && !hidden(&path) {
-                self.store.forget_identity(&id)?;
+            // A file this computer never saw may still be on its way here.
+            let seen = self.store.location(&id)?.is_some();
+            if seen && !by_id.contains_key(&id) && !indexed.contains_key(&id) && !hidden(&path) {
+                self.store.forget_identity(&id, &path)?;
             }
         }
         for (id, doc) in &indexed {
@@ -1512,7 +1533,13 @@ impl Archive {
             }
             if !hidden(&doc.path) {
                 self.index.remove(id, &doc.path)?;
-                self.store.forget_identity(id)?;
+                let moved = self.store.path_of_id(id)?.is_some_and(|p| p != doc.path);
+                if moved {
+                    // Its file is still on its way to the new path.
+                    self.store.forget_location(id)?;
+                } else {
+                    self.store.forget_identity(id, &doc.path)?;
+                }
                 scan.removed
                     .push(json!({ "relative_path": doc.path, "reference": id }));
             }

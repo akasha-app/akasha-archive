@@ -1,6 +1,7 @@
 mod archive;
 mod error;
 mod index;
+mod journal;
 mod paths;
 mod rules;
 mod store;

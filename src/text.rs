@@ -308,6 +308,79 @@ pub(crate) fn links(body: &str) -> Vec<String> {
     found
 }
 
+/// The text outside fenced blocks and inline code.
+fn without_code(body: &str) -> String {
+    let mut out = String::new();
+    let mut fence: Option<(char, usize)> = None;
+    for line in body.lines() {
+        // The character and length of a fence, and what follows it.
+        let start = line.trim_start();
+        let marker = ['`', '~'].into_iter().find_map(|c| {
+            let after = start.trim_start_matches(c);
+            let length = start.len() - after.len();
+            (length >= 3).then_some((c, length, after))
+        });
+        match (fence, marker) {
+            (None, Some((c, length, after))) if c == '~' || !after.contains('`') => {
+                fence = Some((c, length));
+            }
+            (Some((open, least)), Some((c, length, after)))
+                if c == open && length >= least && after.trim().is_empty() =>
+            {
+                fence = None;
+            }
+            (Some(_), _) => {}
+            (None, _) => {
+                let mut rest = line;
+                while let Some(at) = rest.find('`') {
+                    let run = rest[at..].chars().take_while(|c| *c == '`').count();
+                    let after = &rest[at + run..];
+                    let Some(end) = after.find(&rest[at..at + run]) else {
+                        break;
+                    };
+                    out.push_str(&rest[..at]);
+                    rest = &after[end + run..];
+                }
+                out.push_str(rest);
+            }
+        }
+        out.push('\n');
+    }
+    out
+}
+
+/// The documents named by `[[name]]` links, without label and heading.
+pub(crate) fn named_links(body: &str) -> Vec<String> {
+    let prose = without_code(body);
+    let mut found: Vec<String> = Vec::new();
+    for line in prose.lines() {
+        let mut rest = line;
+        while let Some(start) = rest.find("[[") {
+            let embedded = rest[..start].ends_with('!');
+            let after = &rest[start + 2..];
+            let Some(end) = after.find("]]") else { break };
+            let name = after[..end].split(['|', '#']).next().unwrap_or_default();
+            // Inside a table the separator before a label is escaped.
+            let name = name.trim_end_matches('\\').trim();
+            let attachment = embedded
+                && Path::new(name)
+                    .extension()
+                    .is_some_and(|ext| !ext.eq_ignore_ascii_case("md"));
+            if !name.is_empty() && !attachment && !found.iter().any(|f| f == name) {
+                found.push(name.to_string());
+            }
+            rest = &after[end + 2..];
+        }
+    }
+    found
+}
+
+/// What a `[[name]]` link and the path of its document have in common.
+pub(crate) fn link_name(path: &str) -> String {
+    let name = normalize(path.trim_start_matches('/'));
+    name.strip_suffix(".md").map(str::to_string).unwrap_or(name)
+}
+
 pub(crate) fn percent_decode(text: &str) -> String {
     let bytes = text.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
@@ -458,6 +531,20 @@ mod tests {
             "[a](x.md#part) ![b](img.png) [c](https://e.com) [d](<y z.md> \"t\") [e](x.md) [f](a b.md \"t\")",
         );
         assert_eq!(found, vec!["x.md", "img.png", "y z.md", "a b.md"]);
+    }
+
+    #[test]
+    fn named_links_drop_labels_headings_code_and_embedded_attachments() {
+        let found = named_links(
+            "[[a]] [[b#Part|label]] [[c\\|label]] ![[photo.png]] ![[d]] [[#Here]]\n`[[e]]` ``x ` [[f]]`` [[v1.2 plan]]\n~~~\n[[g]]\n~~~\n[[open",
+        );
+        assert_eq!(found, vec!["a", "b", "c", "d", "v1.2 plan"]);
+    }
+
+    #[test]
+    fn link_names_ignore_case_width_composition_and_the_extension() {
+        assert_eq!(link_name("Guides/ＡＢ ガイド.md"), "guides/ab ガイド");
+        assert_eq!(link_name("カ\u{3099}イド"), link_name("ガイド.MD"));
     }
 
     #[test]

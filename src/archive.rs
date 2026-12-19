@@ -550,11 +550,26 @@ impl Archive {
         }
     }
 
+    fn intended_topics(&self, hints: Vec<String>) -> Result<Vec<String>> {
+        let vocabulary = self.vocabulary_now()?;
+        let mut topics: Vec<String> = Vec::new();
+        for hint in hints {
+            let topic = vocabulary
+                .topic_of_alias(&hint)
+                .map(str::to_string)
+                .unwrap_or(hint);
+            if !topics.iter().any(|t| normalize(t) == normalize(&topic)) {
+                topics.push(topic);
+            }
+        }
+        Ok(topics)
+    }
+
     fn save(&mut self, request: &Request) -> Result<Value> {
         let source = request.required("text")?;
         let date = request.date("date")?;
         let kind = request.str("kind")?;
-        let topics = request.strings("topics")?;
+        let topics = self.intended_topics(request.strings("topics")?)?;
         let tags = request.strings("tags")?;
         let related = request.strings("related")?;
         let id = new_id()?;

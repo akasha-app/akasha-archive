@@ -236,3 +236,30 @@ fn reading_by_reference_follows_the_document_when_another_file_takes_its_old_pat
     assert_eq!(read["relative_path"], "Elsewhere/Note.md");
     assert!(read["text"].as_str().unwrap().contains("First body."));
 }
+
+#[test]
+fn a_topic_hint_that_is_an_alias_files_the_document_under_its_topic() {
+    let mut f = Fixture::new();
+    f.save(
+        "g",
+        "# Guide\n\nBody.\n",
+        json!({ "topics": ["Star Club"] }),
+    );
+    f.ok(
+        "decide",
+        json!({ "alias": { "topic": "Star Club", "alias": "SC" }, "verdict": "confirm" }),
+    );
+    let one = f.save("a", "# One\n\nBody.\n", json!({ "topics": ["sc"] }));
+    assert_eq!(f.relative(&one), "Topics/Star Club/One.md");
+    let both = f.save(
+        "b",
+        "# Two\n\nBody.\n",
+        json!({ "topics": ["Star Club", "SC"] }),
+    );
+    assert_eq!(f.relative(&both), "Topics/Star Club/Two.md");
+    let found = f.ok("vocabulary", json!({}));
+    assert_eq!(
+        found["topics"],
+        json!([{ "name": "Star Club", "aliases": ["SC"] }])
+    );
+}

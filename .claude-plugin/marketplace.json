@@ -1,0 +1,15 @@
+{
+  "name": "akasha-archive",
+  "description": "Claude Code and Codex plugin for Akasha Archive, which keeps finished writing easy to find",
+  "owner": {
+    "name": "akasha-app",
+    "url": "https://github.com/akasha-app"
+  },
+  "plugins": [
+    {
+      "name": "akasha-archive",
+      "source": "./",
+      "description": "Teaches an agent to save, find, cite and revise finished writing with the akasha-archive CLI"
+    }
+  ]
+}

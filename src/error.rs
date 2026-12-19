@@ -24,6 +24,10 @@ pub enum ArchiveError {
     InvalidDestination(String),
     #[error("invalid configuration: {0}")]
     Configuration(String),
+    #[error("an edited skill is already there")]
+    SkillConflict,
+    #[error("installing the skill failed: {0}")]
+    Install(std::io::Error),
     #[error("storage failed: {0}")]
     Storage(#[from] rusqlite::Error),
     #[error("file operation failed: {0}")]
@@ -44,6 +48,8 @@ impl ArchiveError {
             Self::Malformed(_) => "malformed_request",
             Self::InvalidDestination(_) => "invalid_destination",
             Self::Configuration(_) => "invalid_configuration",
+            Self::SkillConflict => "skill_conflict",
+            Self::Install(_) => "install_error",
             Self::Storage(_) => "storage_error",
             Self::Io(_) => "io_error",
         }

@@ -144,6 +144,10 @@ fn install_skills_writes_the_skill_and_skips_identical_files() {
     let skills_arg = skills.to_str().unwrap();
     let first = run(dir.path(), &["install", "skills", skills_arg], "");
     assert!(first.status.success(), "{first:?}");
+    assert_eq!(
+        lines(&first),
+        vec![json!({ "installed": ["akasha-archive"] })]
+    );
     let skill = skills.join("akasha-archive/SKILL.md");
     assert!(
         std::fs::read_to_string(&skill)
@@ -152,9 +156,11 @@ fn install_skills_writes_the_skill_and_skips_identical_files() {
     );
     let again = run(dir.path(), &["install", "skills", skills_arg], "");
     assert!(again.status.success());
+    assert_eq!(lines(&again), lines(&first));
     std::fs::write(&skill, "edited").unwrap();
     let conflict = run(dir.path(), &["install", "skills", skills_arg], "");
     assert!(!conflict.status.success());
+    assert_eq!(lines(&conflict)[0]["error"]["code"], "skill_conflict");
     assert_eq!(std::fs::read_to_string(&skill).unwrap(), "edited");
 }
 
@@ -212,4 +218,25 @@ fn an_interrupted_save_is_found_where_it_was_moved_and_keeps_its_key() {
     let again = lines(&run(dir.path(), &["save"], &request.to_string()));
     assert_eq!(again[0]["relative_path"], "Moved.md");
     assert!(!archive.join("Inbox/Note.md").exists());
+}
+
+#[test]
+fn an_install_that_cannot_write_or_names_no_directory_answers_with_an_error() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("file");
+    std::fs::write(&file, "").unwrap();
+    for (args, code) in [
+        (
+            vec!["install", "skills", file.to_str().unwrap()],
+            "install_error",
+        ),
+        (vec!["install", "skills"], "malformed_request"),
+        (vec!["install"], "malformed_request"),
+    ] {
+        let output = run(dir.path(), &args, "");
+        assert!(!output.status.success());
+        let responses = lines(&output);
+        assert_eq!(responses.len(), 1, "{args:?}");
+        assert_eq!(responses[0]["error"]["code"], code);
+    }
 }

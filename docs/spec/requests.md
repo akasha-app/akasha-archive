@@ -19,9 +19,10 @@ object. Each object gets one response on its own line of stdout. The
 exit status is zero only when every request succeeded and the stream
 parsed.
 
-`install skills <dir>` writes `<dir>/akasha-archive/SKILL.md`. It leaves
-an identical file alone and refuses, without writing, when the file
-there differs.
+`install skills <dir>` writes `<dir>/akasha-archive/SKILL.md` without
+reading stdin and answers `{"installed": ["akasha-archive"]}`. It leaves
+an identical file alone, with the same answer, and refuses with
+`skill_conflict`, without writing, when the file there differs.
 
 Any other arguments print the usage and fail without reading stdin.
 
@@ -136,6 +137,8 @@ message is for people and never contains document text.
 | `invalid_destination` | The destination leaves the archive, passes through a link, is hidden, is not a `.md` file or, for a move, is taken |
 | `malformed_request` | The request, its operation or the stream is not valid |
 | `invalid_configuration` | The environment or the rules file is not valid |
+| `skill_conflict` | The skill to install is already there with other content |
+| `install_error` | The skill could not be read or written |
 | `storage_error`, `io_error` | Archive's own storage or the file system failed |
 
 ## Rules file

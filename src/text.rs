@@ -311,15 +311,26 @@ pub(crate) fn links(body: &str) -> Vec<String> {
 /// The text outside fenced blocks and inline code.
 fn without_code(body: &str) -> String {
     let mut out = String::new();
-    let mut fence: Option<&str> = None;
+    let mut fence: Option<(char, usize)> = None;
     for line in body.lines() {
+        // The character and length of a fence, and what follows it.
         let start = line.trim_start();
-        let marker = ["```", "~~~"].into_iter().find(|m| start.starts_with(m));
+        let marker = ['`', '~'].into_iter().find_map(|c| {
+            let after = start.trim_start_matches(c);
+            let length = start.len() - after.len();
+            (length >= 3).then_some((c, length, after))
+        });
         match (fence, marker) {
-            (None, Some(marker)) => fence = Some(marker),
-            (Some(open), Some(marker)) if open == marker => fence = None,
+            (None, Some((c, length, after))) if c == '~' || !after.contains('`') => {
+                fence = Some((c, length));
+            }
+            (Some((open, least)), Some((c, length, after)))
+                if c == open && length >= least && after.trim().is_empty() =>
+            {
+                fence = None;
+            }
             (Some(_), _) => {}
-            (None, None) => {
+            (None, _) => {
                 let mut rest = line;
                 while let Some(at) = rest.find('`') {
                     let run = rest[at..].chars().take_while(|c| *c == '`').count();

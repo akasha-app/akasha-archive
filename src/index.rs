@@ -315,14 +315,16 @@ impl Index {
     pub fn linking_to(&self, path: &str) -> Result<Vec<String>> {
         let link_path = text::link_name(path);
         let stem = stem(&link_path);
-        let unique = self.path_named(stem)?.is_some();
+        let unique = |name: &str| self.path_named(name).map(|found| found.is_some());
         let mut statement = self.db.prepare_cached(
             "SELECT DISTINCT links.src FROM links JOIN docs ON docs.id = links.src
-             WHERE links.target = ?1 OR (links.name = ?2 AND instr(?2, '/') > 0)
-                OR (links.name = ?3 AND ?4)
+             WHERE links.target = ?1 OR (links.name = ?2 AND ?3) OR (links.name = ?4 AND ?5)
              ORDER BY docs.path",
         )?;
-        let rows = statement.query_map(params![path, link_path, stem, unique], |row| row.get(0))?;
+        let rows = statement.query_map(
+            params![path, link_path, unique(&link_path)?, stem, unique(stem)?],
+            |row| row.get(0),
+        )?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 

@@ -384,14 +384,33 @@ fn a_double_bracket_link_that_fits_two_documents_stays_unresolved() {
 }
 
 #[test]
+fn a_document_is_no_backlink_target_of_a_path_that_fits_another_as_well() {
+    let mut f = Fixture::new();
+    std::fs::create_dir_all(f.root().join("Guides")).unwrap();
+    for name in ["A", "\u{ff21}"] {
+        std::fs::write(f.root().join(format!("Guides/{name}.md")), "# Guide\n").unwrap();
+    }
+    f.ok("refresh", json!({}));
+    let diary = f.save("d", "# Diary\n\n[[Guides/A]].\n", json!({}));
+    assert_eq!(diary["unresolved_links"], json!(["[[Guides/A]]"]));
+    let one = f.ok("related", json!({ "path": "Guides/A.md" }));
+    assert_eq!(one["backlinks"], json!([]));
+}
+
+#[test]
 fn double_brackets_inside_code_are_not_links() {
     let mut f = Fixture::new();
-    let saved = f.save(
-        "c",
-        "# Config\n\nUse `[[bin]]`.\n\n```toml\n[[example]]\n```\n",
-        json!({}),
-    );
-    assert_eq!(saved["unresolved_links"], json!([]));
+    for (key, text) in [
+        ("c", "Use `[[bin]]`.\n\n```toml\n[[example]]\n```\n"),
+        ("n", "````markdown\n```\n[[a]]\n```\n[[b]]\n````\n"),
+        ("i", "```\n```toml\n[[a]]\n```\n"),
+        ("t", "~~~\n```\n[[a]]\n~~~\n"),
+    ] {
+        let saved = f.save(key, &format!("# Config\n\n{text}"), json!({}));
+        assert_eq!(saved["unresolved_links"], json!([]), "{text}");
+    }
+    let after = f.save("o", "# Use\n\n````\n```\n````\n[[after]]\n", json!({}));
+    assert_eq!(after["unresolved_links"], json!(["[[after]]"]));
 }
 
 #[test]

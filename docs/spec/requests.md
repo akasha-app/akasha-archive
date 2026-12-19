@@ -15,8 +15,8 @@ akasha-archive --version
 
 The operation is one of `save`, `read`, `revise`, `search`, `similar`,
 `related`, `classify`, `suggest`, `decide`, `move`, `remove`, `merge`,
-`split`, `trash`, `restore`, `purge`, `vocabulary`, `refresh`, `embed`
-and `status`. Stdin holds JSON objects, one after another;
+`split`, `trash`, `restore`, `purge`, `vocabulary`, `refresh`, `browse`,
+`embed` and `status`. Stdin holds JSON objects, one after another;
 whitespace or newlines separate them. Empty stdin counts as one empty
 object. Each object gets one response on its own line of stdout. The
 exit status is zero only when every request succeeded and the stream
@@ -77,7 +77,8 @@ relative to the archive directory.
 | `restore` | `reference`, optional `destination` | As `save` |
 | `purge` | `references` | `purged` |
 | `vocabulary` | `prefix` | `topics` (`name`, `aliases`), `tags` (`name`) |
-| `refresh` | nothing | `changed`, `moved`, `added`, `removed`, `unreadable`, `ambiguous`, `last_scan` |
+| `refresh` | nothing | `changed`, `moved`, `added`, `removed`, `unreadable`, `ambiguous`, `last_scan`, and `browse` with the response of `browse`, null when there are no pages, or an `error` when they could not be updated |
+| `browse` | nothing | `folder`, the counts `written`, `unchanged` and `removed`, and `edited`, the paths left as they were |
 | `embed` | optional `limit` | `embedded` and `remaining`, both in passages |
 | `status` | nothing | `archive_dir`, `index_dir`, `documents`, `last_scan`, `coverage`, `retry_period_days` |
 

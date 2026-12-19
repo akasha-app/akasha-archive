@@ -27,6 +27,7 @@ error codes and rules file are in the [request format](requests.md).
 | Purge | References in the trash | The references erased |
 | Look up vocabulary | A name or prefix | Matching topics, aliases and tags |
 | Refresh | Nothing | What was added, changed, moved or removed, what cannot be read and which copies need review |
+| Browse | Nothing | How many [pages of links](collection.md#browse-by-topic-and-tag) were written or removed, and which were left because someone edited them |
 | Embed | Optionally how many passages | How many were embedded and how many remain |
 | Status | Nothing | Archive and index locations, coverage, last scan and retry period |
 

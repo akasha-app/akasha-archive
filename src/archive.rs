@@ -1,3 +1,4 @@
+use crate::browse::{self, Existing, Lists};
 use crate::embedder::{Common, Embedder, ORDINARY, center, fuse, is_japanese, likeness};
 use crate::error::{ArchiveError, Result};
 use crate::index::{Doc, Embedded, Hit, Index, Passage, Pending};
@@ -8,7 +9,7 @@ use crate::text::{self, ID_FIELD, normalize, sha256_hex, written_identity};
 use crate::time::{now_seconds, rfc3339};
 use crate::trash::Trash;
 use serde_json::{Map, Value, json};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
 
 const DEFAULT_LIMIT: usize = 10;
@@ -329,6 +330,48 @@ fn write_atomically(path: &Path, bytes: &[u8]) -> Result<()> {
     commit_staged(&temp, path)
 }
 
+/// Puts `new` in the place of a file last seen with the content `seen`, or
+/// takes the file away when there is nothing new. False when someone wrote
+/// there in the meantime; what they wrote then stays.
+fn exchange(path: &Path, seen: Option<&[u8]>, new: Option<&[u8]>) -> Result<bool> {
+    let staged = new.map(|bytes| stage(path, bytes)).transpose()?;
+    let exchanged = exchange_staged(path, seen, staged.as_deref());
+    if let Some(staged) = staged {
+        let _ = std::fs::remove_file(staged);
+    }
+    exchanged
+}
+
+fn exchange_staged(path: &Path, seen: Option<&[u8]>, staged: Option<&Path>) -> Result<bool> {
+    let backup = match seen {
+        Some(seen) => {
+            let backup = path.with_file_name(format!(".akasha-replaced-{}", new_id()?));
+            std::fs::rename(path, &backup)?;
+            if std::fs::read(&backup).ok().as_deref() != Some(seen) {
+                restore(&backup, path);
+                return Ok(false);
+            }
+            Some(backup)
+        }
+        None => None,
+    };
+    // A link, unlike a rename, never replaces a file that appeared here.
+    let placed = staged.map_or(Ok(()), |staged| std::fs::hard_link(staged, path));
+    if let Err(error) = &placed
+        && error.kind() != std::io::ErrorKind::AlreadyExists
+        && let Some(backup) = &backup
+    {
+        restore(backup, path);
+    } else if let Some(backup) = &backup {
+        let _ = std::fs::remove_file(backup);
+    }
+    match placed {
+        Ok(()) => Ok(true),
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => Ok(false),
+        Err(error) => Err(error.into()),
+    }
+}
+
 fn with_stem_suffix(path: &Path, n: usize) -> PathBuf {
     let stem = path.file_stem().unwrap_or_default().to_string_lossy();
     let name = match path.extension() {
@@ -492,6 +535,10 @@ impl Archive {
             "vocabulary" => self.vocabulary(&request),
             "refresh" => self.refresh(),
             "embed" => self.embed(&request),
+            "browse" => {
+                self.scan()?;
+                self.write_pages()
+            }
             "status" => self.status(),
             _ => Err(ArchiveError::malformed(format!("unknown operation {op}"))),
         }
@@ -2252,9 +2299,85 @@ impl Archive {
         }))
     }
 
+    /// Brings the pages under `Browse/` in line with the collection. A page
+    /// someone edited stays as it is.
+    fn write_pages(&self) -> Result<Value> {
+        let vocabulary = self.vocabulary_now()?;
+        let mut lists = Lists::default();
+        for doc in self.index.docs()? {
+            let classification = self.classification(&doc, &vocabulary)?;
+            for topic in classification.values("topics") {
+                let topic = vocabulary.canonical_topic(&topic);
+                lists.add("Topics", &topic, &doc.title, &doc.path);
+            }
+            for tag in classification.values("tags") {
+                lists.add("Tags", &tag, &doc.title, &doc.path);
+            }
+        }
+        let root = self.paths.archive_dir();
+        let pages = lists.pages(root)?;
+        let (mut written, mut unchanged, mut removed) = (0, 0, 0);
+        let mut edited = BTreeSet::new();
+        // First, because a page whose name changed only in case would
+        // otherwise lead to the file just written for it.
+        for path in browse::written(root)? {
+            if pages.contains_key(&path) {
+                continue;
+            }
+            match browse::existing(&root.join(&path))? {
+                Existing::Untouched(bytes) if exchange(&root.join(&path), Some(&bytes), None)? => {
+                    removed += 1;
+                }
+                Existing::Untouched(_) | Existing::Kept => {
+                    edited.insert(slash(&path));
+                }
+                Existing::Nothing => {}
+            }
+        }
+        for (path, content) in &pages {
+            inside_archive(root, path)?;
+            let seen = match browse::existing(&root.join(path))? {
+                Existing::Untouched(bytes) if bytes == content.as_bytes() => {
+                    unchanged += 1;
+                    continue;
+                }
+                Existing::Untouched(bytes) => Some(bytes),
+                Existing::Nothing => None,
+                Existing::Kept => {
+                    edited.insert(slash(path));
+                    continue;
+                }
+            };
+            if exchange(&root.join(path), seen.as_deref(), Some(content.as_bytes()))? {
+                written += 1;
+            } else {
+                edited.insert(slash(path));
+            }
+        }
+        Ok(json!({
+            "folder": self.absolute(browse::FOLDER),
+            "written": written,
+            "unchanged": unchanged,
+            "removed": removed,
+            "edited": edited,
+        }))
+    }
+
+    fn update_pages(&self) -> Result<Value> {
+        if browse::written(self.paths.archive_dir())?.is_empty() {
+            return Ok(Value::Null);
+        }
+        self.write_pages()
+    }
+
     fn refresh(&mut self) -> Result<Value> {
         let scan = self.scan()?;
+        // What the scan found is reported only once, whatever the pages do.
+        let pages = self
+            .update_pages()
+            .unwrap_or_else(|error| error.to_response());
         Ok(json!({
+            "browse": pages,
             "changed": scan.changed,
             "moved": scan.moved,
             "added": scan.added,
@@ -2298,6 +2421,7 @@ impl Archive {
                 } else if kind.is_file() && name.to_lowercase().ends_with(".md") {
                     let path = slash(&relative);
                     match std::fs::read(entry.path()) {
+                        Ok(bytes) if browse::is_page(&path, &bytes) => {}
                         Ok(bytes) => files.push((path, bytes)),
                         Err(_) => {
                             scan.unreadable.push(json!({ "relative_path": path }));
@@ -2412,6 +2536,21 @@ impl Archive {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_file_written_to_since_it_was_seen_is_neither_replaced_nor_removed() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("page.md");
+        std::fs::write(&path, "theirs").unwrap();
+        assert!(!exchange(&path, Some(b"seen"), Some(b"new")).unwrap());
+        assert!(!exchange(&path, Some(b"seen"), None).unwrap());
+        assert!(!exchange(&path, None, Some(b"new")).unwrap());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "theirs");
+        assert!(exchange(&path, Some(b"theirs"), Some(b"new")).unwrap());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "new");
+        assert!(exchange(&path, Some(b"new"), None).unwrap());
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+    }
 
     #[test]
     fn a_document_edited_after_its_version_was_checked_is_not_set_aside() {

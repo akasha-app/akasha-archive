@@ -14,13 +14,13 @@ between versions. What works today:
 | File and organize | Save with or without a destination, apply local rules, track topics, tags and links, preview and perform moves |
 | Search | Match words in English and Japanese, filter by folder, date, kind, topic and tag; with a local model, match meaning across both languages |
 | Find similar writing | Compare wording and meaning with a document, a section or a quote |
+| Browse | Generate pages that link to every document of a topic or tag, for any Markdown reader |
 | Explore relationships | Follow links and backlinks, shared topics and tags, confirmed and suggested relationships |
 | Revise | Replace a passage or the whole text, with stale edits kept instead of applied |
 | Remove and restore | Move a document to the trash, bring it back, or erase it for good |
 | Merge and split | Make one document of several, or several of one, with text the caller writes; references to a merged document keep working |
 
-Generated `Browse/` pages and proposed moves are designed but
-[not implemented yet](docs/design/not-implemented.md).
+Proposed moves are designed but [not implemented yet](docs/design/not-implemented.md).
 
 ## Install
 
@@ -109,6 +109,17 @@ reads the collection on your own computer, which takes minutes for
 thousands of documents; it can be interrupted and continued. Later changes
 are picked up by the lookups themselves. Nothing you wrote leaves the
 computer.
+
+## Browse without the command
+
+A document has one place, but can belong to several topics. To get a page
+of links for each topic and tag under `Browse/`, run
+
+```sh
+akasha-archive browse < /dev/null
+```
+
+Every later `refresh` updates the pages. Delete the folder to stop it.
 
 ## One evening, three ways back
 

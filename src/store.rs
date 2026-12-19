@@ -76,7 +76,9 @@ pub(crate) enum Receipt {
 pub(crate) struct Store {
     db: Connection,
     journal: Journal,
-    writer: String,
+    /// None when the decisions are another secretary's, which nothing here
+    /// may add to.
+    writer: Option<String>,
 }
 
 fn ordered<'a>(a: &'a str, b: &'a str) -> (&'a str, &'a str) {
@@ -97,8 +99,25 @@ impl Store {
         Ok(store)
     }
 
+    /// Reads the decisions in the archive of another secretary as they are
+    /// now, and whether all of them could be read. What is concluded from its
+    /// files is known to this process alone.
+    pub fn follow(shared: &Path) -> Result<(Self, bool)> {
+        let store = Self::with(
+            Connection::open_in_memory()?,
+            Journal::at(shared.join("decisions")),
+            None,
+        )?;
+        let whole = store.take_in()?;
+        Ok((store, whole))
+    }
+
     fn connect(states: &Path, journal: Journal, writer: &str) -> Result<Self> {
         let db = Connection::open(states.join(format!("{writer}.sqlite3")))?;
+        Self::with(db, journal, Some(writer.to_string()))
+    }
+
+    fn with(db: Connection, journal: Journal, writer: Option<String>) -> Result<Self> {
         db.execute_batch(
             "PRAGMA journal_mode = WAL;
              CREATE TABLE IF NOT EXISTS receipts (
@@ -135,7 +154,7 @@ impl Store {
         Ok(Self {
             db,
             journal,
-            writer: writer.to_string(),
+            writer,
         })
     }
 
@@ -216,12 +235,14 @@ impl Store {
         Ok(found)
     }
 
-    /// Takes in the decisions made elsewhere since the last time. Nothing is
-    /// forgotten when a journal is missing: a folder that is still
-    /// synchronizing may not have it yet.
-    pub fn take_in(&self) -> Result<()> {
+    /// Takes in the decisions made elsewhere since the last time, and tells
+    /// whether every journal could be read. Nothing is forgotten when a
+    /// journal is missing: a folder that is still synchronizing may not have
+    /// it yet.
+    pub fn take_in(&self) -> Result<bool> {
         let tx = Transaction::new_unchecked(&self.db, TransactionBehavior::Immediate)?;
         let mut news = false;
+        let mut whole = true;
         for file in self.journal.files()? {
             let known: Option<String> = tx
                 .query_row(
@@ -234,6 +255,7 @@ impl Store {
                 continue;
             }
             let Ok((lines, complete)) = file.lines() else {
+                whole = false;
                 continue;
             };
             for line in lines {
@@ -244,6 +266,7 @@ impl Store {
                     )? > 0;
                 }
             }
+            whole &= complete;
             if complete {
                 tx.execute(
                     "INSERT OR REPLACE INTO taken_in (name, stamp) VALUES (?1, ?2)",
@@ -265,10 +288,17 @@ impl Store {
             }
         }
         tx.commit()?;
-        Ok(())
+        Ok(whole)
     }
 
     fn record(&self, decision: Decision) -> Result<()> {
+        let Some(writer) = &self.writer else {
+            return self.apply(&Entry {
+                at: now_millis(),
+                by: String::new(),
+                decision,
+            });
+        };
         let tx = Transaction::new_unchecked(&self.db, TransactionBehavior::Immediate)?;
         // Later than everything known here, so that a decision made after
         // seeing another one wins even when the clocks disagree.
@@ -276,7 +306,7 @@ impl Store {
             tx.query_row("SELECT max(at) FROM decisions", [], |row| row.get(0))?;
         let entry = Entry {
             at: latest.map_or(0, |at| at + 1).max(now_millis()),
-            by: self.writer.clone(),
+            by: writer.clone(),
             decision,
         };
         // Recorded even when it changes nothing here: withdrawing a choice

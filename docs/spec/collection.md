@@ -116,6 +116,43 @@ Some things stay on the computer where they arose: the answers kept for
 kept from a revision, the bytes a revision replaced and where documents
 were before they moved.
 
+## Read the archive of another secretary
+
+Archive can also find and read the documents of other records, such as the
+archive of the secretary at home when this is the one at work. It never
+changes them. The person names them in `records.json` in the data directory,
+whose [format](requests.md#other-records) other Akasha tools share. No
+command of Archive writes this file. A folder has to hold an archive already.
+It may not lie inside the own archive or the data directory, nor hold one of
+them. A file that cannot be used stops every command.
+
+Search, Similar, Read, Related and the vocabulary cover these archives as
+well. Everything that comes from another one names its record, and what is
+the own one's does not. All documents are ranked in one list, to which the
+limit applies, and the own archive comes first on a tie. A request can be
+restricted to one record. The choices and rules of an archive apply to its
+own documents only, and Related stays within the archive its document is in.
+
+Nothing is written below the folder of another archive, and reading works
+without permission to: Archive files, moves and repairs nothing there,
+generates no pages and notes no choices. What it needs to search the
+documents it keeps in its own data directory, apart from its own index. It
+reads the other archives anew for each command that covers them. A document
+that was edited, moved or removed there is treated so here from then on, and
+nothing of a removed one stays, neither its text nor what was computed from
+it. After a record is taken out of the file or gets another folder, the next
+command deletes everything kept of it.
+
+A request to change something that names another record is refused, whether
+it names the record or cites a document of it. That includes relating one of
+its documents to an own one. Only the other secretary changes its archive.
+
+When another archive cannot be read, the answer still holds what the rest
+gave and names the record. A request for that record alone fails. An archive
+of which only some files cannot be read is searched and named as well; a
+document found there earlier stays in results, marked as changed, as in the
+[own archive](discovery.md#when-the-index-is-missing-or-out-of-date).
+
 ## Move and rebuild the collection
 
 Copying the archive directory preserves its records and choices, but

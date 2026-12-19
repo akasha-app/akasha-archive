@@ -50,6 +50,11 @@ remember what a record says and where it lives, but the record in
 Archive remains the text to read and correct. Reading it should require
 neither component, a running service nor an Archive command.
 
+A person can have several secretaries, each with an archive of its own.
+One of them can be allowed to
+[read the archive](spec/collection.md#read-the-archive-of-another-secretary)
+of another. It can never change it, and nothing it files goes back.
+
 Archive does not decide which observations deserve publication, silently
 revise an account in light of new evidence, or require the author to
 maintain a taxonomy.

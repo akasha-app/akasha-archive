@@ -8,7 +8,7 @@ use std::process::ExitCode;
 
 const SKILL: &str = include_str!("../skills/akasha-archive/SKILL.md");
 
-const USAGE: &str = "usage: akasha-archive <operation> < requests.json
+const USAGE: &str = "usage: akasha-archive <operation> [--record <name>] < requests.json
        akasha-archive install skills <dir>
        akasha-archive install model
        akasha-archive --version
@@ -27,7 +27,8 @@ fn main() -> ExitCode {
     {
         ["install", rest @ ..] => install(rest),
         ["--version"] => version(),
-        [op] if !op.starts_with('-') => serve(op),
+        [op] if !op.starts_with('-') => serve(op, None),
+        [op, "--record", name] if !op.starts_with('-') => serve(op, Some(name)),
         _ => {
             eprintln!("{USAGE}");
             ExitCode::from(2)
@@ -82,7 +83,17 @@ fn install_skills(dir: &Path) -> Result<(), ArchiveError> {
         .map_err(ArchiveError::Install)
 }
 
-fn serve(op: &str) -> ExitCode {
+/// The option speaks for the requests that name no record themselves.
+fn addressed(mut request: Value, record: Option<&str>) -> Value {
+    if let (Some(record), Value::Object(fields)) = (record, &mut request) {
+        fields
+            .entry("record")
+            .or_insert_with(|| Value::from(record));
+    }
+    request
+}
+
+fn serve(op: &str, record: Option<&str>) -> ExitCode {
     let mut out = BufWriter::new(std::io::stdout().lock());
     let mut archive = match Paths::from_env().and_then(Archive::open) {
         Ok(archive) => archive,
@@ -97,7 +108,7 @@ fn serve(op: &str) -> ExitCode {
     for request in Deserializer::from_reader(stdin).into_iter::<Value>() {
         answered = true;
         let response = match request {
-            Ok(request) => archive.handle(op, request),
+            Ok(request) => archive.handle(op, addressed(request, record)),
             Err(error) => {
                 failed = true;
                 let broken = if error.is_io() {
@@ -122,7 +133,7 @@ fn serve(op: &str) -> ExitCode {
         }
     }
     if !answered {
-        let response = archive.handle(op, Value::Object(Default::default()));
+        let response = archive.handle(op, addressed(json!({}), record));
         failed |= response.get("error").is_some();
         let _ = writeln!(out, "{response}");
     }

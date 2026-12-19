@@ -66,7 +66,7 @@ fn home(doc: &Doc, classification: &Classification) -> Option<(PathBuf, Value)> 
 
 impl Archive {
     fn is_rejected(&self, doc: &Doc, facet: &str, value: &str) -> Result<bool> {
-        Ok(self.store.facets(&doc.id)?.iter().any(|f| {
+        Ok(self.own.store.facets(&doc.id)?.iter().any(|f| {
             f.facet == facet && f.mark == Mark::Rejected && normalize(&f.value) == normalize(value)
         }))
     }
@@ -76,14 +76,14 @@ impl Archive {
         if !is_filed_by_archive(current) {
             return Ok(None);
         }
-        let classification = self.classification(doc, vocabulary)?;
+        let classification = self.own.classification(doc, vocabulary)?;
         let Some((wanted, reason)) = home(doc, &classification) else {
             return Ok(None);
         };
         let wanted_folder = slash(wanted.parent().unwrap_or(Path::new("")));
         if normalize(&wanted_folder) == normalize(current)
             || self.is_rejected(doc, DESTINATION, &wanted_folder)?
-            || super::inside_archive(self.paths.archive_dir(), &wanted).is_err()
+            || super::inside_archive(self.own.paths.archive_dir(), &wanted).is_err()
         {
             return Ok(None);
         }
@@ -91,21 +91,21 @@ impl Archive {
             "reference": doc.id,
             "relative_path": doc.path,
             "title": doc.title,
-            "destination": slash(&free_path(self.paths.archive_dir(), &wanted)),
+            "destination": slash(&free_path(self.own.paths.archive_dir(), &wanted)),
             "version": doc.version,
             "reason": reason,
-            "affected_links": self.affected_links(doc)?,
+            "affected_links": self.own.affected_links(doc)?,
         })))
     }
 
     pub(super) fn propose(&mut self, request: &Request) -> Result<Value> {
         let limit = request.limit()?.unwrap_or(DEFAULT_LIMIT);
-        self.scan()?;
-        let vocabulary = self.vocabulary_now()?;
-        let formers = self.store.formers()?;
+        self.own.scan()?;
+        let vocabulary = self.own.vocabulary_now()?;
+        let formers = self.own.store.formers()?;
         let mut more = false;
         let (mut moves, mut repairs) = (Vec::new(), Vec::new());
-        for doc in self.index.docs()? {
+        for doc in self.own.index.docs()? {
             if more && moves.len() == limit && repairs.len() == limit {
                 break;
             }
@@ -129,10 +129,10 @@ impl Archive {
     }
 
     fn offered_repairs(&self, doc: &Doc, formers: &[(String, String)]) -> Result<Option<Value>> {
-        if self.unresolved(&doc.id)?.is_empty() {
+        if self.own.unresolved(&doc.id)?.is_empty() {
             return Ok(None);
         }
-        let Ok(bytes) = self.current_bytes(doc) else {
+        let Ok(bytes) = self.own.current_bytes(doc) else {
             return Ok(None);
         };
         let mut repairs = self.repairs(doc, &bytes, formers)?;
@@ -200,7 +200,7 @@ impl Archive {
     }
 
     fn present_path(&self, id: &str) -> Result<Option<String>> {
-        Ok(self.index.doc(&self.followed(id)?)?.map(|d| d.path))
+        Ok(self.own.index.doc(&self.own.followed(id)?)?.map(|d| d.path))
     }
 
     fn meant_by_path(
@@ -213,7 +213,7 @@ impl Archive {
             text::resolve_relative(Path::new(folder), link).map(|target| slash(&target))
         };
         let here = from(folder(&doc.path));
-        if self.resolves(here.as_deref())? {
+        if self.own.resolves(here.as_deref())? {
             return Ok(None);
         }
         let past_folders = formers
@@ -226,7 +226,7 @@ impl Archive {
             .collect();
         let mut meant = BTreeSet::new();
         for place in places {
-            if self.resolves(Some(&place))? {
+            if self.own.resolves(Some(&place))? {
                 meant.insert(place);
                 continue;
             }
@@ -239,7 +239,7 @@ impl Archive {
 
     fn meant_by_name(&self, name: &str, formers: &[(String, String)]) -> Result<Option<String>> {
         let name = text::link_name(name);
-        if self.index.is_named(&name)? {
+        if self.own.index.is_named(&name)? {
             return Ok(None);
         }
         let mut meant = BTreeSet::new();
@@ -260,6 +260,7 @@ impl Archive {
         for name in [stem, whole] {
             if !name.contains(['[', ']', '|', '#', '`', '\\'])
                 && self
+                    .own
                     .index
                     .path_named(&text::link_name(name))?
                     .is_some_and(|found| found == path)
@@ -271,9 +272,9 @@ impl Archive {
     }
 
     pub(super) fn repair(&mut self, request: &Request) -> Result<Value> {
-        self.scan()?;
-        let doc = self.resolve(request)?;
-        let current = self.current_bytes(&doc)?;
+        self.own.scan()?;
+        let doc = self.own.resolve(request)?;
+        let current = self.own.current_bytes(&doc)?;
         let current_version = sha256_hex(&current);
         let version = request.str("version")?;
         if version.is_some_and(|version| version != current_version) {
@@ -285,7 +286,7 @@ impl Archive {
                 "current_version": current_version,
             }));
         }
-        let mut repairs = self.repairs(&doc, &current, &self.store.formers()?)?;
+        let mut repairs = self.repairs(&doc, &current, &self.own.store.formers()?)?;
         let named = request.strings("links")?;
         if named.is_empty() {
             self.drop_rejected(&doc, &mut repairs)?;
@@ -341,10 +342,14 @@ impl Archive {
                 ));
             }
         };
-        let doc = self.resolve(request)?;
+        let doc = self.own.resolve(request)?;
         match verdict {
-            "reject" => self.store.mark(&doc.id, facet, &value, Mark::Rejected)?,
+            "reject" => self
+                .own
+                .store
+                .mark(&doc.id, facet, &value, Mark::Rejected)?,
             "undo" => self
+                .own
                 .store
                 .unmark(&doc.id, facet, Some(&value), Mark::Rejected)?,
             _ => {

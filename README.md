@@ -18,6 +18,7 @@ between versions. What works today:
 | Tidy up | Propose a better place for a filed document and repairs for links a move broke, each applied only when accepted |
 | Explore relationships | Follow links and backlinks, shared topics and tags, confirmed and suggested relationships |
 | Revise | Replace a passage or the whole text, with stale edits kept instead of applied |
+| Read another secretary's archive | Search, read and cite the documents another archive holds, without ever changing them |
 | Remove and restore | Move a document to the trash, bring it back, or erase it for good |
 | Merge and split | Make one document of several, or several of one, with text the caller writes; references to a merged document keep working |
 
@@ -122,6 +123,25 @@ akasha-archive browse < /dev/null
 ```
 
 Every later `refresh` updates the pages. Delete the folder to stop it.
+
+## Read another secretary's archive
+
+A person can have several secretaries, such as one at home and one at
+work, each with an archive of its own. To find at work what was filed at
+home, name the folder in `records.json` in the data directory:
+
+```json
+{
+  "version": 1,
+  "name": "work",
+  "read": { "home": { "archive": "/home/me/Shared/home/archive" } }
+}
+```
+
+Lookups then cover both archives and mark what comes from there with
+`"record": "home"`. Archive never writes to that folder and refuses to
+change its documents. See
+[the details](docs/spec/collection.md#read-the-archive-of-another-secretary).
 
 ## One evening, three ways back
 

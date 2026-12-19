@@ -7,6 +7,7 @@ mod journal;
 #[cfg(feature = "local-search")]
 mod local_model;
 mod paths;
+mod records;
 mod rules;
 mod store;
 mod text;

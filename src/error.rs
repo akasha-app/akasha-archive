@@ -28,6 +28,12 @@ pub enum ArchiveError {
     InvalidDestination(String),
     #[error("invalid configuration: {0}")]
     Configuration(String),
+    #[error("a document of another record can only be changed by its own secretary")]
+    ForeignRecord,
+    #[error("no documents are read from a record of this name")]
+    UnknownRecord,
+    #[error("the archive of the other record cannot be read")]
+    UnreadableRecord,
     #[error("an edited skill is already there")]
     SkillConflict,
     #[error("installing the skill failed: {0}")]
@@ -54,6 +60,9 @@ impl ArchiveError {
             Self::Malformed(_) => "malformed_request",
             Self::InvalidDestination(_) => "invalid_destination",
             Self::Configuration(_) => "invalid_configuration",
+            Self::ForeignRecord => "foreign_record",
+            Self::UnknownRecord => "unknown_record",
+            Self::UnreadableRecord => "unreadable_record",
             Self::SkillConflict => "skill_conflict",
             Self::Install(_) => "install_error",
             Self::Storage(_) => "storage_error",

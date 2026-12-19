@@ -526,3 +526,120 @@ fn a_document_removed_during_a_lookup_is_left_out_of_it() {
     );
     assert!(!found.to_string().contains("Unrelated"));
 }
+
+/// Lets the fixture read the archive of another one, with a model that logs
+/// what it is asked.
+fn reading(home: &Fixture) -> (Fixture, Rc<RefCell<Log>>) {
+    let mut work = Fixture::new();
+    read_from(&work, Some(home));
+    let log = install(&mut work, "senses");
+    (work, log)
+}
+
+fn read_from(work: &Fixture, home: Option<&Fixture>) {
+    let read = match home {
+        Some(home) => json!({ "home": { "archive": home.root() } }),
+        None => json!({}),
+    };
+    let settings = json!({ "version": 1, "name": "work", "read": read });
+    let path = work.dir.path().join("data/records.json");
+    std::fs::write(path, settings.to_string()).unwrap();
+}
+
+/// The vectors of passages in every index below a folder.
+fn vectors_below(dir: &std::path::Path) -> i64 {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return 0;
+    };
+    let count = |path: std::path::PathBuf| {
+        if path.is_dir() {
+            return vectors_below(&path);
+        }
+        if path.file_name() != Some("index.sqlite3".as_ref()) {
+            return 0;
+        }
+        rusqlite::Connection::open(path)
+            .unwrap()
+            .query_row(
+                "SELECT count(*) FROM vectors WHERE key NOT GLOB 'ordinary-*'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap()
+    };
+    entries.flatten().map(|e| count(e.path())).sum()
+}
+
+#[test]
+fn meaning_ranks_the_passages_of_both_archives_and_keeps_their_vectors_apart() {
+    let mut home = Fixture::new();
+    let theirs = guide(&mut home);
+    let (mut work, _) = reading(&home);
+    fill(&mut work, 2);
+    let found = work.ok("search", json!({ "query": "preserving night vision" }));
+    let first = &found["results"][0];
+    assert_eq!(first["reference"], theirs["reference"]);
+    assert_eq!(first["record"], "home");
+    assert_eq!(first["reasons"], json!([{ "source": "semantic" }]));
+    assert_eq!(found["sources"]["semantic"], "available");
+    let data = work.dir.path().join("data");
+    assert_eq!(vectors_below(&data.join("archive-index")), 2);
+    assert_eq!(vectors_below(&data.join("archive-records")), 2);
+    let own = work.ok(
+        "search",
+        json!({ "query": "preserving night vision", "record": "work" }),
+    );
+    assert!(references(&own).iter().all(|id| *id != theirs["reference"]));
+}
+
+#[test]
+fn meaning_compares_a_document_with_the_other_archive_in_both_directions() {
+    let mut home = Fixture::new();
+    let theirs = home.save("h", "# Eyes\n\nDark adaptation takes time.\n", json!({}));
+    home.save("l", "# Loaf\n\nThe bread rose.\n", json!({}));
+    let (mut work, _) = reading(&home);
+    let own = work.save("w", "# 夜\n\n暗順応を保つ。\n", json!({}));
+    let cited = format!("home/archive:{}", theirs["reference"].as_str().unwrap());
+    let similar = |work: &mut Fixture, request: Value| {
+        let mut request = request;
+        request["mode"] = json!("semantic");
+        references(&work.ok("similar", request))
+    };
+    let from_own = json!({ "reference": own["reference"] });
+    assert_eq!(similar(&mut work, from_own), [theirs["reference"].clone()]);
+    let restricted = json!({ "reference": cited, "record": "work" });
+    for request in [json!({ "reference": cited }), restricted] {
+        assert_eq!(similar(&mut work, request), [own["reference"].clone()]);
+    }
+}
+
+#[test]
+fn embed_reads_the_other_archive_once_and_forgets_what_is_removed_there() {
+    let mut home = Fixture::new();
+    fill(&mut home, 70);
+    let (mut work, log) = reading(&home);
+    let found = work.ok("search", json!({ "query": "loaf" }));
+    assert_eq!(found["sources"]["semantic"], "partial");
+    assert_eq!(
+        work.ok("embed", json!({ "limit": 30 })),
+        json!({ "embedded": 30, "remaining": 40 })
+    );
+    assert_eq!(
+        work.ok("embed", json!({ "record": "home" })),
+        json!({ "embedded": 40, "remaining": 0 })
+    );
+    assert_eq!(log.borrow().passages.len(), 70);
+    let records = work.dir.path().join("data/archive-records");
+    assert_eq!(vectors_below(&records), 70);
+    std::fs::remove_file(home.root().join("Inbox/Loaf 1.md")).unwrap();
+    let log = install(&mut work, "senses");
+    work.ok("search", json!({ "query": "loaf" }));
+    assert_eq!(vectors_below(&records), 69);
+    assert_eq!(log.borrow().passages, Vec::<String>::new());
+    read_from(&work, None);
+    // While the archive opened before still reads the index, Windows does not
+    // let the next one delete it, and the one after that has to.
+    install(&mut work, "senses");
+    install(&mut work, "senses");
+    assert!(std::fs::read_dir(&records).is_ok_and(|mut entries| entries.next().is_none()));
+}

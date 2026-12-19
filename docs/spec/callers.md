@@ -31,7 +31,7 @@ error codes and rules file are in the [request format](requests.md).
 | Refresh | Nothing | What was added, changed, moved or removed, what cannot be read and which copies need review |
 | Browse | Nothing | How many [pages of links](collection.md#browse-by-topic-and-tag) were written or removed, and which were left because someone edited them |
 | Embed | Optionally how many passages | How many were embedded and how many remain |
-| Status | Nothing | Archive and index locations, coverage, last scan and retry period |
+| Status | Nothing | Archive and index locations, coverage and last scan, also of every other archive it reads, and the retry period |
 
 A document's classification lists its date, kind, topics and tags, each
 with its source. Classify records explicit assignments whether or not
@@ -71,6 +71,11 @@ a pointer, such as a Cortex memory's source, keeps the reference. An
 operation that starts from a document accepts either. Related documents
 and pairs are named by reference. The [request format](requests.md)
 lists what each response returns.
+
+A reference alone means a document of the own archive. One of
+[another record](collection.md#read-the-archive-of-another-secretary) is
+cited with the name of that record in front, and every operation that only
+reads accepts that form.
 
 A version is the SHA-256 digest of the file's bytes. A caller that read
 the file directly computes the version of the text it read; it never
@@ -140,7 +145,8 @@ document, a document in the trash, one that is not in the trash, an
 ambiguous copy, an unreadable file, a reused request key
 with different input, a passage that is missing or not unique, semantic
 search unavailable for a lookup restricted to it, and a malformed
-request. A stale or separately kept revision is an outcome, not a
+request. So are a change that concerns another record, a record no
+documents are read from, and one whose archive cannot be read. A stale or separately kept revision is an outcome, not a
 failure.
 
 ## Retries

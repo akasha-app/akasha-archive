@@ -89,6 +89,14 @@ own location: it supplies a destination when saving, or revises the
 document after Save reports its path. Such links count as explicit
 links once they resolve.
 
+A caller can also write `[[name]]`, where the name is a document's file
+name without `.md`, or its path from the archive directory. A label after
+`|` and a heading after `#` are allowed. A name finds its document in any
+folder, so the link survives a move that keeps the file name, and it
+resolves as soon as such a document exists. A name that fits several
+documents stays unresolved until the link gives the path. Double brackets
+inside code are not links.
+
 Archive stores Markdown files only. It never copies the files a
 document links to. Save accepts a document whose relative links do not
 resolve and lists them in its response, so the caller can fix them or

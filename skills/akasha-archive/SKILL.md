@@ -29,6 +29,9 @@ EOF
   `title`, `date` (`YYYY-MM-DD`), `kind`, `topics`, `tags`, `related`
   (references).
 - Keep the `reference`. Report `unresolved_links` to the user.
+- Link to another document in the prose with `[[its file name]]`, without
+  `.md`. Give its path from the archive directory when the name is not
+  unique.
 
 ## Find and cite
 

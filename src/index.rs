@@ -29,6 +29,8 @@ pub(crate) struct Index {
     db: Connection,
 }
 
+const LAYOUT: i64 = 1;
+
 const DOC_COLUMNS: &str = "id, path, version, title, front, body";
 
 fn doc_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Doc> {
@@ -52,6 +54,10 @@ fn hit_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Hit> {
     })
 }
 
+fn stem(link_path: &str) -> &str {
+    link_path.rsplit('/').next().unwrap_or(link_path)
+}
+
 fn quoted(term: &str) -> String {
     format!("\"{}\"", term.replace('"', "\"\""))
 }
@@ -60,17 +66,34 @@ impl Index {
     pub fn open(dir: &Path) -> Result<Self> {
         create_private_dir(dir)?;
         let db = Connection::open(dir.join("index.sqlite3"))?;
+        let layout: i64 = db.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+        if layout != LAYOUT {
+            // The records hold everything the index does, so an index with
+            // another layout is dropped and the next scan fills a new one.
+            db.execute_batch(&format!(
+                "BEGIN IMMEDIATE;
+                 DROP TABLE IF EXISTS docs; DROP TABLE IF EXISTS sections;
+                 DROP TABLE IF EXISTS links; DROP TABLE IF EXISTS state;
+                 PRAGMA user_version = {LAYOUT};
+                 COMMIT;"
+            ))?;
+        }
         db.execute_batch(
             "PRAGMA journal_mode = WAL;
              CREATE TABLE IF NOT EXISTS docs (
                  id TEXT PRIMARY KEY, path TEXT NOT NULL UNIQUE, version TEXT NOT NULL,
-                 title TEXT NOT NULL, front TEXT, body TEXT NOT NULL);
+                 title TEXT NOT NULL, front TEXT, body TEXT NOT NULL,
+                 stem TEXT NOT NULL, link_path TEXT NOT NULL);
+             CREATE INDEX IF NOT EXISTS docs_stem ON docs (stem);
+             CREATE INDEX IF NOT EXISTS docs_link_path ON docs (link_path);
              CREATE VIRTUAL TABLE IF NOT EXISTS sections USING fts5(
                  norm, doc UNINDEXED, heading UNINDEXED, original UNINDEXED,
                  tokenize = 'trigram');
-             CREATE TABLE IF NOT EXISTS links (src TEXT NOT NULL, raw TEXT NOT NULL, target TEXT);
+             CREATE TABLE IF NOT EXISTS links (
+                 src TEXT NOT NULL, raw TEXT NOT NULL, target TEXT, name TEXT);
              CREATE INDEX IF NOT EXISTS links_src ON links (src);
              CREATE INDEX IF NOT EXISTS links_target ON links (target);
+             CREATE INDEX IF NOT EXISTS links_name ON links (name);
              CREATE TABLE IF NOT EXISTS ambiguous (path TEXT PRIMARY KEY, id TEXT NOT NULL);
              CREATE TABLE IF NOT EXISTS removed (id TEXT PRIMARY KEY, path TEXT NOT NULL);
              CREATE TABLE IF NOT EXISTS state (key TEXT PRIMARY KEY, value TEXT NOT NULL);",
@@ -104,19 +127,23 @@ impl Index {
         let title = text::field(parsed.front, "title")
             .or_else(|| text::title(parsed.body))
             .unwrap_or_else(|| "Untitled".into());
+        let link_path = text::link_name(path);
         let tx = self.db.unchecked_transaction()?;
         self.forget_in(&tx, id)?;
         tx.execute("DELETE FROM docs WHERE path = ?1", [path])?;
         tx.execute("DELETE FROM removed WHERE id = ?1", [id])?;
         tx.execute(
-            "INSERT INTO docs (id, path, version, title, front, body) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            "INSERT INTO docs (id, path, version, title, front, body, stem, link_path)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
             params![
                 id,
                 path,
                 text::sha256_hex(bytes),
                 title,
                 parsed.front,
-                parsed.body
+                parsed.body,
+                stem(&link_path),
+                link_path
             ],
         )?;
         for section in text::sections(parsed.body) {
@@ -137,6 +164,12 @@ impl Index {
             tx.execute(
                 "INSERT INTO links (src, raw, target) VALUES (?1, ?2, ?3)",
                 params![id, raw, target],
+            )?;
+        }
+        for name in text::named_links(parsed.body) {
+            tx.execute(
+                "INSERT INTO links (src, raw, name) VALUES (?1, ?2, ?3)",
+                params![id, format!("[[{name}]]"), text::link_name(&name)],
             )?;
         }
         tx.commit()?;
@@ -246,22 +279,50 @@ impl Index {
     pub fn links_from(&self, id: &str) -> Result<Vec<Link>> {
         let mut statement = self
             .db
-            .prepare_cached("SELECT raw, target FROM links WHERE src = ?1 ORDER BY rowid")?;
+            .prepare_cached("SELECT raw, target, name FROM links WHERE src = ?1 ORDER BY rowid")?;
         let rows = statement.query_map([id], |row| {
-            Ok(Link {
-                raw: row.get(0)?,
-                target: row.get(1)?,
-            })
+            Ok((row.get(0)?, row.get(1)?, row.get::<_, Option<String>>(2)?))
         })?;
-        Ok(rows.collect::<std::result::Result<_, _>>()?)
+        let mut found = Vec::new();
+        for row in rows {
+            let (raw, target, name) = row?;
+            let target = match name {
+                Some(name) => self.path_named(&name)?,
+                None => target,
+            };
+            found.push(Link { raw, target });
+        }
+        Ok(found)
+    }
+
+    /// The only document a `[[name]]` link can mean. One that fits several
+    /// means none of them: picking one would be a guess.
+    fn path_named(&self, name: &str) -> Result<Option<String>> {
+        let column = if name.contains('/') {
+            "link_path"
+        } else {
+            "stem"
+        };
+        let mut statement = self.db.prepare_cached(&format!(
+            "SELECT path FROM docs WHERE {column} = ?1 LIMIT 2"
+        ))?;
+        let mut paths = statement
+            .query_map([name], |row| row.get(0))?
+            .collect::<std::result::Result<Vec<String>, _>>()?;
+        Ok(if paths.len() == 1 { paths.pop() } else { None })
     }
 
     pub fn linking_to(&self, path: &str) -> Result<Vec<String>> {
+        let link_path = text::link_name(path);
+        let stem = stem(&link_path);
+        let unique = self.path_named(stem)?.is_some();
         let mut statement = self.db.prepare_cached(
             "SELECT DISTINCT links.src FROM links JOIN docs ON docs.id = links.src
-             WHERE links.target = ?1 ORDER BY docs.path",
+             WHERE links.target = ?1 OR (links.name = ?2 AND instr(?2, '/') > 0)
+                OR (links.name = ?3 AND ?4)
+             ORDER BY docs.path",
         )?;
-        let rows = statement.query_map([path], |row| row.get(0))?;
+        let rows = statement.query_map(params![path, link_path, stem, unique], |row| row.get(0))?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 

@@ -1301,7 +1301,9 @@ impl Archive {
         for link in self.index.links_from(&doc.id)? {
             match link.target.as_deref() {
                 Some(target) if self.resolves(Some(target))? => {
-                    if let Some(d) = self.index.doc_at(target)? {
+                    if let Some(d) = self.index.doc_at(target)?
+                        && !links.contains(&entry(&d))
+                    {
                         links.push(entry(&d));
                     }
                 }

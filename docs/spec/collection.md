@@ -56,9 +56,10 @@ See [search and discovery](discovery.md) for how readers find records.
 
 One archive directory holds the records and everything that must
 survive with them: editorial choices, document identities, local rules
-and caller input. Search indexes live outside it, under the absolute
+and the topics, tags and relationships callers supplied. Search indexes
+and what serves only one computer live outside it, under the absolute
 directory named by `AKASHA_DATA` (default `~/.local/share/akasha`),
-which other Akasha tools share.
+which other Akasha tools share. That directory stays on one computer.
 
 The archive directory defaults to `archive/` under that same root. A
 reader can choose any other directory, such as a visible folder among
@@ -66,15 +67,35 @@ their documents. Every save reports the absolute path of the file it
 wrote.
 
 On Unix, the data root, the archive directory, Archive's own data inside
-it and the search indexes are readable only by their owner when Archive
-creates them. A data root or archive directory that already exists keeps
+it, the search indexes and the state of this computer are readable only
+by their owner when Archive creates them. A data root or archive directory that already exists keeps
 its permissions, so a reader can keep an archive in a folder they share.
-Archive's own data and the indexes stay private even then: Archive
-closes them again if it finds them open, where the file system allows.
+Archive's own data, the indexes and the state stay private even then:
+Archive closes them again if it finds them open, where the file system
+allows.
+
+## Use one archive on several computers
+
+A service that synchronizes files, such as iCloud Drive, can share the
+archive directory between computers. Each computer keeps its own
+`AKASHA_DATA`. Choices made on any of them reach the others with the
+files. Choices made apart are all kept, and where two contradict each
+other the later one wins.
+
+Archive takes in what arrived when a command starts and on a refresh. A
+document that has not arrived yet is not treated as removed. When the
+service sets aside a second copy of a document edited on two computers,
+a refresh reports it like any other
+[copy](editing.md#refresh-after-a-direct-edit).
+
+Some things stay on the computer where they arose: the answers kept for
+[retries](callers.md#retries), the references of suggestions, proposals
+kept from a revision and the bytes a revision replaced.
 
 ## Move and rebuild the collection
 
-Copying the archive directory preserves its records and choices.
+Copying the archive directory preserves its records and choices, but
+not what stays on one computer.
 Search indexes need not move. Readers can rebuild text search,
 rule-based classifications and backlinks without access to the old
 index. Rebuilding never asks the caller to repeat its analysis.

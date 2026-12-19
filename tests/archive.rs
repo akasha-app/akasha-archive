@@ -10,5 +10,6 @@ mod archive {
     mod refresh;
     mod retries;
     mod revisions;
+    mod sharing;
     mod status;
 }

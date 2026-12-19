@@ -1,7 +1,9 @@
 use crate::error::Result;
+use crate::journal::{Decision, Entry, Journal, known_writer};
 use crate::paths::create_private_dir;
 use crate::text::normalize;
-use rusqlite::{Connection, OptionalExtension, params};
+use crate::time::now_millis;
+use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use serde_json::Value;
 use std::path::Path;
 
@@ -73,6 +75,8 @@ pub(crate) enum Receipt {
 
 pub(crate) struct Store {
     db: Connection,
+    journal: Journal,
+    writer: String,
 }
 
 fn ordered<'a>(a: &'a str, b: &'a str) -> (&'a str, &'a str) {
@@ -80,9 +84,21 @@ fn ordered<'a>(a: &'a str, b: &'a str) -> (&'a str, &'a str) {
 }
 
 impl Store {
-    pub fn open(dir: &Path) -> Result<Self> {
-        create_private_dir(dir)?;
-        let db = Connection::open(dir.join("archive.sqlite3"))?;
+    /// Opens what this computer keeps in `states` and the decisions it shares
+    /// with others through `shared`.
+    pub fn open(states: &Path, shared: &Path, new_writer: &str) -> Result<Self> {
+        create_private_dir(states)?;
+        let journal = Journal::open(shared.join("decisions"))?;
+        let store = match known_writer(states, &journal)? {
+            Some(writer) => Self::connect(states, journal, &writer)?,
+            None => Self::begin(states, shared, journal, new_writer)?,
+        };
+        store.take_in()?;
+        Ok(store)
+    }
+
+    fn connect(states: &Path, journal: Journal, writer: &str) -> Result<Self> {
+        let db = Connection::open(states.join(format!("{writer}.sqlite3")))?;
         db.execute_batch(
             "PRAGMA journal_mode = WAL;
              CREATE TABLE IF NOT EXISTS receipts (
@@ -107,9 +123,245 @@ impl Store {
                  created INTEGER NOT NULL);
              CREATE TABLE IF NOT EXISTS locations (id TEXT PRIMARY KEY, path TEXT NOT NULL);
              CREATE TABLE IF NOT EXISTS path_ids (path TEXT PRIMARY KEY, id TEXT NOT NULL);
-             CREATE TABLE IF NOT EXISTS retired (id TEXT PRIMARY KEY);",
+             CREATE TABLE IF NOT EXISTS retired (id TEXT PRIMARY KEY);
+             CREATE TABLE IF NOT EXISTS decisions (
+                 at INTEGER NOT NULL, writer TEXT NOT NULL, line TEXT NOT NULL UNIQUE);
+             CREATE TABLE IF NOT EXISTS taken_in (name TEXT PRIMARY KEY, stamp TEXT NOT NULL);",
         )?;
-        Ok(Self { db })
+        Ok(Self {
+            db,
+            journal,
+            writer: writer.to_string(),
+        })
+    }
+
+    fn begin(states: &Path, shared: &Path, journal: Journal, writer: &str) -> Result<Self> {
+        // Earlier builds kept one database inside the archive directory,
+        // where synchronizing it could damage it.
+        let earlier = shared.join("archive.sqlite3");
+        let carried = earlier.exists();
+        if carried {
+            let state = states.join(format!("{writer}.sqlite3"));
+            Connection::open(&earlier)?.execute("VACUUM INTO ?1", [state.to_string_lossy()])?;
+        }
+        let store = Self::connect(states, journal, writer)?;
+        let mut entries = Vec::new();
+        if carried {
+            let first = now_millis();
+            for (at, decision) in (first..).zip(store.decisions_in_tables()?) {
+                entries.push(Entry {
+                    at,
+                    by: writer.to_string(),
+                    decision,
+                });
+            }
+        }
+        // Written last: without its journal, a state left by an interrupted
+        // run is ignored and the next run starts over.
+        store.journal.create(writer, &entries)?;
+        if carried {
+            for suffix in ["", "-wal", "-shm"] {
+                let _ = std::fs::remove_file(shared.join(format!("archive.sqlite3{suffix}")));
+            }
+        }
+        Ok(store)
+    }
+
+    fn decisions_in_tables(&self) -> Result<Vec<Decision>> {
+        let mut found = Vec::new();
+        let mut facets = self
+            .db
+            .prepare("SELECT doc, facet, value, mark FROM facets ORDER BY rowid")?;
+        for row in facets.query_map([], |row| {
+            Ok(Decision::Mark {
+                doc: row.get(0)?,
+                facet: row.get(1)?,
+                value: row.get(2)?,
+                mark: row.get(3)?,
+            })
+        })? {
+            found.push(row?);
+        }
+        let mut pairs = self
+            .db
+            .prepare("SELECT a, b, state FROM pairs ORDER BY rowid")?;
+        for row in pairs.query_map([], |row| {
+            Ok(Decision::Pair {
+                a: row.get(0)?,
+                b: row.get(1)?,
+                state: row.get(2)?,
+            })
+        })? {
+            found.push(row?);
+        }
+        for (topic, alias) in self.aliases()? {
+            found.push(Decision::Alias { topic, alias });
+        }
+        for (path, id) in self.path_ids()? {
+            found.push(Decision::Identify { path, id });
+        }
+        let mut retired = self.db.prepare("SELECT id FROM retired ORDER BY rowid")?;
+        for row in retired.query_map([], |row| Ok(Decision::Retire { id: row.get(0)? }))? {
+            found.push(row?);
+        }
+        Ok(found)
+    }
+
+    /// Takes in the decisions made elsewhere since the last time. Nothing is
+    /// forgotten when a journal is missing: a folder that is still
+    /// synchronizing may not have it yet.
+    pub fn take_in(&self) -> Result<()> {
+        let tx = Transaction::new_unchecked(&self.db, TransactionBehavior::Immediate)?;
+        let mut news = false;
+        for file in self.journal.files()? {
+            let known: Option<String> = tx
+                .query_row(
+                    "SELECT stamp FROM taken_in WHERE name = ?1",
+                    [&file.name],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            if known.as_deref() == Some(file.stamp.as_str()) {
+                continue;
+            }
+            let Ok((lines, complete)) = file.lines() else {
+                continue;
+            };
+            for line in lines {
+                if let Ok(entry) = serde_json::from_str::<Entry>(&line) {
+                    news |= tx.execute(
+                        "INSERT OR IGNORE INTO decisions (at, writer, line) VALUES (?1, ?2, ?3)",
+                        params![entry.at, entry.by, line],
+                    )? > 0;
+                }
+            }
+            if complete {
+                tx.execute(
+                    "INSERT OR REPLACE INTO taken_in (name, stamp) VALUES (?1, ?2)",
+                    [&file.name, &file.stamp],
+                )?;
+            }
+        }
+        if news {
+            tx.execute_batch(
+                "DELETE FROM facets; DELETE FROM pairs; DELETE FROM aliases;
+                 DELETE FROM path_ids; DELETE FROM retired;",
+            )?;
+            let mut statement = tx.prepare("SELECT line FROM decisions ORDER BY at, writer")?;
+            let lines = statement.query_map([], |row| row.get::<_, String>(0))?;
+            for line in lines {
+                if let Ok(entry) = serde_json::from_str::<Entry>(&line?) {
+                    self.apply(&entry.decision)?;
+                }
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    fn record(&self, decision: Decision) -> Result<()> {
+        let tx = Transaction::new_unchecked(&self.db, TransactionBehavior::Immediate)?;
+        // Recorded even when it changes nothing here: withdrawing a choice
+        // must also outweigh the same choice still arriving from elsewhere.
+        self.apply(&decision)?;
+        // Later than everything known here, so that a decision made after
+        // seeing another one wins even when the clocks disagree.
+        let latest: Option<i64> =
+            tx.query_row("SELECT max(at) FROM decisions", [], |row| row.get(0))?;
+        let entry = Entry {
+            at: latest.map_or(0, |at| at + 1).max(now_millis()),
+            by: self.writer.clone(),
+            decision,
+        };
+        tx.execute(
+            "INSERT INTO decisions (at, writer, line) VALUES (?1, ?2, ?3)",
+            params![entry.at, entry.by, entry.line()],
+        )?;
+        self.journal.append(&entry)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    fn apply(&self, decision: &Decision) -> Result<()> {
+        match decision {
+            Decision::Mark {
+                doc,
+                facet,
+                value,
+                mark,
+            } => {
+                if matches!(facet.as_str(), "date" | "kind") && mark == Mark::Explicit.as_str() {
+                    self.db.execute(
+                        "DELETE FROM facets WHERE doc = ?1 AND facet = ?2 AND mark = 'explicit'",
+                        params![doc, facet],
+                    )?;
+                }
+                self.db.execute(
+                    "INSERT OR IGNORE INTO facets (doc, facet, value, mark) VALUES (?1, ?2, ?3, ?4)",
+                    params![doc, facet, value, mark],
+                )?;
+            }
+            Decision::Unmark {
+                doc,
+                facet,
+                value,
+                mark,
+            } => {
+                let key = value.as_deref().map(normalize);
+                for row in self.facets(doc)? {
+                    if row.facet == *facet
+                        && row.mark.as_str() == mark
+                        && key.as_ref().is_none_or(|key| normalize(&row.value) == *key)
+                    {
+                        self.db.execute(
+                            "DELETE FROM facets
+                             WHERE doc = ?1 AND facet = ?2 AND value = ?3 AND mark = ?4",
+                            params![doc, facet, row.value, mark],
+                        )?;
+                    }
+                }
+            }
+            Decision::Pair { a, b, state } => {
+                let (a, b) = ordered(a, b);
+                match state {
+                    Some(state) => self.db.execute(
+                        "INSERT OR REPLACE INTO pairs (a, b, state) VALUES (?1, ?2, ?3)",
+                        params![a, b, state],
+                    )?,
+                    None => self
+                        .db
+                        .execute("DELETE FROM pairs WHERE a = ?1 AND b = ?2", [a, b])?,
+                };
+            }
+            Decision::Alias { topic, alias } => {
+                self.db.execute(
+                    "INSERT OR IGNORE INTO aliases (topic, alias) VALUES (?1, ?2)",
+                    [topic, alias],
+                )?;
+            }
+            Decision::Unalias { topic, alias } => {
+                self.db.execute(
+                    "DELETE FROM aliases WHERE topic = ?1 AND alias = ?2",
+                    [topic, alias],
+                )?;
+            }
+            Decision::Identify { path, id } => {
+                self.db
+                    .execute("DELETE FROM path_ids WHERE id = ?1", [id])?;
+                self.db.execute("DELETE FROM retired WHERE id = ?1", [id])?;
+                self.db.execute(
+                    "INSERT OR REPLACE INTO path_ids (path, id) VALUES (?1, ?2)",
+                    [path, id],
+                )?;
+            }
+            Decision::Retire { id } => {
+                self.db
+                    .execute("DELETE FROM path_ids WHERE id = ?1", [id])?;
+                self.db
+                    .execute("INSERT OR IGNORE INTO retired (id) VALUES (?1)", [id])?;
+            }
+        }
+        Ok(())
     }
 
     pub fn purge_receipts(&self, now: i64) -> Result<()> {
@@ -202,33 +454,21 @@ impl Store {
     }
 
     pub fn mark(&self, doc: &str, facet: &str, value: &str, mark: Mark) -> Result<()> {
-        if matches!(facet, "date" | "kind") && mark == Mark::Explicit {
-            self.db.execute(
-                "DELETE FROM facets WHERE doc = ?1 AND facet = ?2 AND mark = 'explicit'",
-                params![doc, facet],
-            )?;
-        }
-        self.db.execute(
-            "INSERT OR IGNORE INTO facets (doc, facet, value, mark) VALUES (?1, ?2, ?3, ?4)",
-            params![doc, facet, value, mark.as_str()],
-        )?;
-        Ok(())
+        self.record(Decision::Mark {
+            doc: doc.into(),
+            facet: facet.into(),
+            value: value.into(),
+            mark: mark.as_str().into(),
+        })
     }
 
     pub fn unmark(&self, doc: &str, facet: &str, value: Option<&str>, mark: Mark) -> Result<()> {
-        let key = value.map(normalize);
-        for row in self.facets(doc)? {
-            if row.facet == facet
-                && row.mark == mark
-                && key.as_ref().is_none_or(|key| normalize(&row.value) == *key)
-            {
-                self.db.execute(
-                    "DELETE FROM facets WHERE doc = ?1 AND facet = ?2 AND value = ?3 AND mark = ?4",
-                    params![doc, facet, row.value, mark.as_str()],
-                )?;
-            }
-        }
-        Ok(())
+        self.record(Decision::Unmark {
+            doc: doc.into(),
+            facet: facet.into(),
+            value: value.map(str::to_string),
+            mark: mark.as_str().into(),
+        })
     }
 
     pub fn pair(&self, a: &str, b: &str) -> Result<Option<PairState>> {
@@ -261,17 +501,11 @@ impl Store {
     }
 
     pub fn set_pair(&self, a: &str, b: &str, state: Option<PairState>) -> Result<()> {
-        let (a, b) = ordered(a, b);
-        match state {
-            Some(state) => self.db.execute(
-                "INSERT OR REPLACE INTO pairs (a, b, state) VALUES (?1, ?2, ?3)",
-                params![a, b, state.as_str()],
-            )?,
-            None => self
-                .db
-                .execute("DELETE FROM pairs WHERE a = ?1 AND b = ?2", [a, b])?,
-        };
-        Ok(())
+        self.record(Decision::Pair {
+            a: a.into(),
+            b: b.into(),
+            state: state.map(|s| s.as_str().into()),
+        })
     }
 
     pub fn aliases(&self) -> Result<Vec<(String, String)>> {
@@ -283,19 +517,17 @@ impl Store {
     }
 
     pub fn add_alias(&self, topic: &str, alias: &str) -> Result<()> {
-        self.db.execute(
-            "INSERT OR IGNORE INTO aliases (topic, alias) VALUES (?1, ?2)",
-            [topic, alias],
-        )?;
-        Ok(())
+        self.record(Decision::Alias {
+            topic: topic.into(),
+            alias: alias.into(),
+        })
     }
 
     pub fn remove_alias(&self, topic: &str, alias: &str) -> Result<()> {
-        self.db.execute(
-            "DELETE FROM aliases WHERE topic = ?1 AND alias = ?2",
-            [topic, alias],
-        )?;
-        Ok(())
+        self.record(Decision::Unalias {
+            topic: topic.into(),
+            alias: alias.into(),
+        })
     }
 
     pub fn add_suggestion(&self, body: &Value) -> Result<String> {
@@ -409,23 +641,16 @@ impl Store {
     }
 
     pub fn set_path_id(&self, path: &str, id: &str) -> Result<()> {
-        self.db
-            .execute("DELETE FROM path_ids WHERE id = ?1", [id])?;
-        self.db.execute(
-            "INSERT OR REPLACE INTO path_ids (path, id) VALUES (?1, ?2)",
-            [path, id],
-        )?;
-        Ok(())
+        self.record(Decision::Identify {
+            path: path.into(),
+            id: id.into(),
+        })
     }
 
     pub fn forget_identity(&self, id: &str) -> Result<()> {
         self.db
-            .execute("DELETE FROM path_ids WHERE id = ?1", [id])?;
-        self.db
             .execute("DELETE FROM locations WHERE id = ?1", [id])?;
-        self.db
-            .execute("INSERT OR IGNORE INTO retired (id) VALUES (?1)", [id])?;
-        Ok(())
+        self.record(Decision::Retire { id: id.into() })
     }
 
     pub fn path_ids(&self) -> Result<Vec<(String, String)>> {

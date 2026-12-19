@@ -20,6 +20,8 @@ fn directories_archive_creates_for_its_data_are_private_to_the_user() {
         f.dir.path().join("data"),
         f.root(),
         f.root().join(".akasha"),
+        f.root().join(".akasha/decisions"),
+        f.dir.path().join("data/archive-state"),
         index.parent().unwrap().to_path_buf(),
         index,
     ] {
@@ -64,11 +66,13 @@ fn opening_an_archive_left_open_closes_its_own_data_but_not_the_archive_director
     let mut f = Fixture::new();
     let own = f.root().join(".akasha");
     let indexes = f.dir.path().join("data/archive-index");
-    for dir in [&f.root(), &own, &indexes] {
+    let states = f.dir.path().join("data/archive-state");
+    for dir in [&f.root(), &own, &indexes, &states] {
         set_mode(dir, 0o755);
     }
     f.reopen();
     assert_eq!(mode(&own), 0o700);
     assert_eq!(mode(&indexes), 0o700);
+    assert_eq!(mode(&states), 0o700);
     assert_eq!(mode(&f.root()), 0o755);
 }

@@ -220,6 +220,43 @@ fn an_interrupted_save_is_found_where_it_was_moved_and_keeps_its_key() {
     assert!(!archive.join("Inbox/Note.md").exists());
 }
 
+#[cfg(unix)]
+#[test]
+fn an_interrupted_save_is_not_written_again_while_its_document_cannot_be_read() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let inbox = dir.path().join("archive/Inbox");
+    let note = inbox.join("Note.md");
+    let request = json!({ "key": "k", "text": "# Note\n\nBody.\n" });
+    interrupt_save(dir.path(), &request, &note);
+    let mode = |mode| std::fs::set_permissions(&note, PermissionsExt::from_mode(mode)).unwrap();
+    mode(0o000);
+    let refused = lines(&run(dir.path(), &["save"], &request.to_string()));
+    mode(0o600);
+    assert_eq!(refused[0]["error"]["code"], "unreadable", "{refused:?}");
+    assert!(!inbox.join("Note 2.md").exists());
+    let again = lines(&run(dir.path(), &["save"], &request.to_string()));
+    assert_eq!(again[0]["relative_path"], "Inbox/Note.md");
+    assert_eq!(again[0]["repeat"], true);
+}
+
+#[test]
+fn another_operation_cannot_take_the_key_of_an_interrupted_save() {
+    let dir = tempfile::tempdir().unwrap();
+    let request = json!({ "key": "k", "text": "# Note\n\nBody.\n" });
+    let note = dir.path().join("archive/Inbox/Note.md");
+    interrupt_save(dir.path(), &request, &note);
+    let other = json!({
+        "key": "k",
+        "verdict": "confirm",
+        "alias": { "topic": "Star Club", "alias": "sc" },
+    });
+    let refused = lines(&run(dir.path(), &["decide"], &other.to_string()));
+    assert_eq!(refused[0]["error"]["code"], "key_reused", "{refused:?}");
+    let again = lines(&run(dir.path(), &["save"], &request.to_string()));
+    assert_eq!(again[0]["relative_path"], "Inbox/Note.md", "{again:?}");
+}
+
 #[test]
 fn an_install_that_cannot_write_or_names_no_directory_answers_with_an_error() {
     let dir = tempfile::tempdir().unwrap();

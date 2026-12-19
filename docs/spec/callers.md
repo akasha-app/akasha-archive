@@ -121,7 +121,10 @@ by the caller, and a save must. Within the retry period, repeating a
 request with the same key and input returns the response it first
 produced and changes nothing again, even if the document has changed
 since. A request that failed is not remembered; repeating it runs it
-again. The same key with different input is refused. Status reports
+again. The same key with different input is refused. Repeating a save
+that was interrupted returns the document it wrote; while a file in the
+archive cannot be read and that document is not found, the repeat is
+refused instead of writing a second one. Status reports
 the retry period. A response to a repeated request says it is a
 repeat and gives the document's current path, so the caller reads the
 current state before acting on it.

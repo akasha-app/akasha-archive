@@ -382,6 +382,9 @@ impl Archive {
         if let Some(response) = self.repeated(&key, &input)? {
             return Ok(response);
         }
+        if self.store.started_save(&key)?.is_some() {
+            return Err(ArchiveError::KeyReused);
+        }
         let response = run(self, &request)?;
         self.store
             .keep_receipt(&key, &input, &response, now_seconds())?;
@@ -424,10 +427,13 @@ impl Archive {
     }
 
     fn interrupted_save(&mut self, id: &str) -> Result<Option<Value>> {
-        self.scan()?;
+        let scan = self.scan()?;
         let Some(doc) = self.index.doc(id)? else {
             if self.store.is_retired(id)? {
                 return Err(ArchiveError::Removed);
+            }
+            if !scan.unreadable.is_empty() {
+                return Err(ArchiveError::Unreadable);
             }
             return Ok(None);
         };

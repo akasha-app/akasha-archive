@@ -1,5 +1,5 @@
 use akasha_archive::{Archive, ArchiveError, Paths};
-use serde_json::{Deserializer, Value};
+use serde_json::{Deserializer, Value, json};
 use std::io::{BufReader, BufWriter, Write};
 use std::path::Path;
 use std::process::ExitCode;
@@ -20,7 +20,7 @@ fn main() -> ExitCode {
         .collect::<Vec<_>>()
         .as_slice()
     {
-        ["install", "skills", dir] => install_skills(Path::new(dir)),
+        ["install", rest @ ..] => install(rest),
         [op] if !op.starts_with('-') => serve(op),
         _ => {
             eprintln!("{USAGE}");
@@ -29,40 +29,40 @@ fn main() -> ExitCode {
     }
 }
 
-fn install_skills(dir: &Path) -> ExitCode {
-    let target = dir.join("akasha-archive").join("SKILL.md");
+fn install(args: &[&str]) -> ExitCode {
+    let result = match args {
+        ["skills", dir] => install_skills(Path::new(dir)),
+        _ => Err(ArchiveError::Malformed(
+            "install takes `skills` and a directory".into(),
+        )),
+    };
+    let (response, code) = match result {
+        Ok(()) => (
+            json!({ "installed": ["akasha-archive"] }),
+            ExitCode::SUCCESS,
+        ),
+        Err(error) => (error.to_response(), ExitCode::FAILURE),
+    };
+    match writeln!(std::io::stdout(), "{response}") {
+        Ok(()) => code,
+        Err(_) => ExitCode::FAILURE,
+    }
+}
+
+fn install_skills(dir: &Path) -> Result<(), ArchiveError> {
+    let folder = dir.join("akasha-archive");
+    let target = folder.join("SKILL.md");
     match std::fs::read(&target) {
-        Ok(existing) if existing == SKILL.as_bytes() => {
-            eprintln!("unchanged: {}", target.display());
-            return ExitCode::SUCCESS;
-        }
-        Ok(_) => {
-            eprintln!(
-                "refusing to overwrite an edited skill: {}",
-                target.display()
-            );
-            return ExitCode::FAILURE;
-        }
+        Ok(existing) if existing == SKILL.as_bytes() => return Ok(()),
+        Ok(_) => return Err(ArchiveError::SkillConflict),
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
-            eprintln!("cannot read {}: {e}", target.display());
-            return ExitCode::FAILURE;
+            return Err(ArchiveError::Install(e));
         }
         Err(_) => {}
     }
-    let written = target
-        .parent()
-        .map_or(Ok(()), std::fs::create_dir_all)
-        .and_then(|()| std::fs::write(&target, SKILL));
-    match written {
-        Ok(()) => {
-            eprintln!("installed: {}", target.display());
-            ExitCode::SUCCESS
-        }
-        Err(e) => {
-            eprintln!("cannot write {}: {e}", target.display());
-            ExitCode::FAILURE
-        }
-    }
+    std::fs::create_dir_all(&folder)
+        .and_then(|()| std::fs::write(&target, SKILL))
+        .map_err(ArchiveError::Install)
 }
 
 fn serve(op: &str) -> ExitCode {

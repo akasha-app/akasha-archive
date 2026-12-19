@@ -1,5 +1,6 @@
 use crate::error::Result;
 use crate::paths::create_private_dir;
+use crate::text::normalize;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::Value;
 use std::path::Path;
@@ -87,6 +88,9 @@ impl Store {
              CREATE TABLE IF NOT EXISTS receipts (
                  key TEXT PRIMARY KEY, input TEXT NOT NULL, response TEXT NOT NULL,
                  created INTEGER NOT NULL);
+             CREATE TABLE IF NOT EXISTS started_saves (
+                 key TEXT PRIMARY KEY, input TEXT NOT NULL, id TEXT NOT NULL,
+                 created INTEGER NOT NULL);
              CREATE TABLE IF NOT EXISTS facets (
                  doc TEXT NOT NULL, facet TEXT NOT NULL, value TEXT NOT NULL, mark TEXT NOT NULL,
                  PRIMARY KEY (doc, facet, value, mark));
@@ -109,10 +113,36 @@ impl Store {
     }
 
     pub fn purge_receipts(&self, now: i64) -> Result<()> {
+        let oldest = now - RETRY_PERIOD_DAYS * 86_400;
+        self.db
+            .execute("DELETE FROM receipts WHERE created < ?1", [oldest])?;
+        self.db
+            .execute("DELETE FROM started_saves WHERE created < ?1", [oldest])?;
+        Ok(())
+    }
+
+    pub fn started_save(&self, key: &str) -> Result<Option<(String, String)>> {
+        Ok(self
+            .db
+            .query_row(
+                "SELECT input, id FROM started_saves WHERE key = ?1",
+                [key],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?)
+    }
+
+    pub fn start_save(&self, key: &str, input: &str, id: &str, now: i64) -> Result<()> {
         self.db.execute(
-            "DELETE FROM receipts WHERE created < ?1",
-            [now - RETRY_PERIOD_DAYS * 86_400],
+            "INSERT INTO started_saves (key, input, id, created) VALUES (?1, ?2, ?3, ?4)",
+            params![key, input, id, now],
         )?;
+        Ok(())
+    }
+
+    pub fn finish_save(&self, key: &str) -> Result<()> {
+        self.db
+            .execute("DELETE FROM started_saves WHERE key = ?1", [key])?;
         Ok(())
     }
 
@@ -186,16 +216,18 @@ impl Store {
     }
 
     pub fn unmark(&self, doc: &str, facet: &str, value: Option<&str>, mark: Mark) -> Result<()> {
-        match value {
-            Some(value) => self.db.execute(
-                "DELETE FROM facets WHERE doc = ?1 AND facet = ?2 AND value = ?3 AND mark = ?4",
-                params![doc, facet, value, mark.as_str()],
-            )?,
-            None => self.db.execute(
-                "DELETE FROM facets WHERE doc = ?1 AND facet = ?2 AND mark = ?3",
-                params![doc, facet, mark.as_str()],
-            )?,
-        };
+        let key = value.map(normalize);
+        for row in self.facets(doc)? {
+            if row.facet == facet
+                && row.mark == mark
+                && key.as_ref().is_none_or(|key| normalize(&row.value) == *key)
+            {
+                self.db.execute(
+                    "DELETE FROM facets WHERE doc = ?1 AND facet = ?2 AND value = ?3 AND mark = ?4",
+                    params![doc, facet, row.value, mark.as_str()],
+                )?;
+            }
+        }
         Ok(())
     }
 

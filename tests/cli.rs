@@ -21,6 +21,41 @@ fn run(data: &std::path::Path, args: &[&str], stdin: &str) -> Output {
     child.wait_with_output().unwrap()
 }
 
+/// Kills a save after it wrote the document and before it answered: the
+/// locked index holds it there.
+fn interrupt_save(data: &std::path::Path, request: &Value, written: &std::path::Path) {
+    use std::io::{BufRead, BufReader};
+    let status = lines(&run(data, &["status"], ""));
+    let index =
+        std::path::Path::new(status[0]["index_dir"].as_str().unwrap()).join("index.sqlite3");
+    let mut child = Command::new(env!("CARGO_BIN_EXE_akasha-archive"))
+        .arg("save")
+        .env("AKASHA_DATA", data)
+        .env_remove("AKASHA_ARCHIVE")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    let mut stdout = BufReader::new(child.stdout.take().unwrap());
+    let first = json!({ "key": "first", "text": "# First\n" });
+    writeln!(stdin, "{first}").unwrap();
+    stdout.read_line(&mut String::new()).unwrap();
+    let lock = rusqlite::Connection::open(index).unwrap();
+    lock.execute_batch("BEGIN IMMEDIATE").unwrap();
+    writeln!(stdin, "{request}").unwrap();
+    let started = std::time::Instant::now();
+    while !written.exists() {
+        assert!(started.elapsed().as_secs() < 4, "the save wrote nothing");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    child.kill().unwrap();
+    child.wait().unwrap();
+    let mut answer = String::new();
+    stdout.read_line(&mut answer).unwrap();
+    assert_eq!(answer, "", "the save answered before it was interrupted");
+}
+
 fn lines(output: &Output) -> Vec<Value> {
     String::from_utf8(output.stdout.clone())
         .unwrap()
@@ -109,6 +144,10 @@ fn install_skills_writes_the_skill_and_skips_identical_files() {
     let skills_arg = skills.to_str().unwrap();
     let first = run(dir.path(), &["install", "skills", skills_arg], "");
     assert!(first.status.success(), "{first:?}");
+    assert_eq!(
+        lines(&first),
+        vec![json!({ "installed": ["akasha-archive"] })]
+    );
     let skill = skills.join("akasha-archive/SKILL.md");
     assert!(
         std::fs::read_to_string(&skill)
@@ -117,9 +156,11 @@ fn install_skills_writes_the_skill_and_skips_identical_files() {
     );
     let again = run(dir.path(), &["install", "skills", skills_arg], "");
     assert!(again.status.success());
+    assert_eq!(lines(&again), lines(&first));
     std::fs::write(&skill, "edited").unwrap();
     let conflict = run(dir.path(), &["install", "skills", skills_arg], "");
     assert!(!conflict.status.success());
+    assert_eq!(lines(&conflict)[0]["error"]["code"], "skill_conflict");
     assert_eq!(std::fs::read_to_string(&skill).unwrap(), "edited");
 }
 
@@ -146,4 +187,93 @@ fn a_response_arrives_before_stdin_closes() {
     assert_eq!(response["retry_period_days"], 30);
     drop(stdin);
     assert!(child.wait().unwrap().success());
+}
+
+#[test]
+fn repeating_an_interrupted_save_returns_the_document_it_wrote_without_a_copy() {
+    let dir = tempfile::tempdir().unwrap();
+    let inbox = dir.path().join("archive/Inbox");
+    let request = json!({ "key": "k", "text": "# Note\n\nBody.\n", "tags": ["frost"] });
+    interrupt_save(dir.path(), &request, &inbox.join("Note.md"));
+    let again = lines(&run(dir.path(), &["save"], &request.to_string()));
+    assert_eq!(again[0]["relative_path"], "Inbox/Note.md", "{again:?}");
+    assert_eq!(again[0]["repeat"], true);
+    assert!(!inbox.join("Note 2.md").exists());
+    let read = json!({ "reference": again[0]["reference"] }).to_string();
+    let read = lines(&run(dir.path(), &["read"], &read));
+    assert_eq!(read[0]["version"], again[0]["version"]);
+    assert_eq!(read[0]["classification"]["tags"][0]["value"], "frost");
+}
+
+#[test]
+fn an_interrupted_save_is_found_where_it_was_moved_and_keeps_its_key() {
+    let dir = tempfile::tempdir().unwrap();
+    let archive = dir.path().join("archive");
+    let request = json!({ "key": "k", "text": "# Note\n\nBody.\n" });
+    interrupt_save(dir.path(), &request, &archive.join("Inbox/Note.md"));
+    std::fs::rename(archive.join("Inbox/Note.md"), archive.join("Moved.md")).unwrap();
+    let other = json!({ "key": "k", "text": "# Other\n" }).to_string();
+    let refused = lines(&run(dir.path(), &["save"], &other));
+    assert_eq!(refused[0]["error"]["code"], "key_reused");
+    let again = lines(&run(dir.path(), &["save"], &request.to_string()));
+    assert_eq!(again[0]["relative_path"], "Moved.md");
+    assert!(!archive.join("Inbox/Note.md").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn an_interrupted_save_is_not_written_again_while_its_document_cannot_be_read() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let inbox = dir.path().join("archive/Inbox");
+    let note = inbox.join("Note.md");
+    let request = json!({ "key": "k", "text": "# Note\n\nBody.\n" });
+    interrupt_save(dir.path(), &request, &note);
+    let mode = |mode| std::fs::set_permissions(&note, PermissionsExt::from_mode(mode)).unwrap();
+    mode(0o000);
+    let refused = lines(&run(dir.path(), &["save"], &request.to_string()));
+    mode(0o600);
+    assert_eq!(refused[0]["error"]["code"], "unreadable", "{refused:?}");
+    assert!(!inbox.join("Note 2.md").exists());
+    let again = lines(&run(dir.path(), &["save"], &request.to_string()));
+    assert_eq!(again[0]["relative_path"], "Inbox/Note.md");
+    assert_eq!(again[0]["repeat"], true);
+}
+
+#[test]
+fn another_operation_cannot_take_the_key_of_an_interrupted_save() {
+    let dir = tempfile::tempdir().unwrap();
+    let request = json!({ "key": "k", "text": "# Note\n\nBody.\n" });
+    let note = dir.path().join("archive/Inbox/Note.md");
+    interrupt_save(dir.path(), &request, &note);
+    let other = json!({
+        "key": "k",
+        "verdict": "confirm",
+        "alias": { "topic": "Star Club", "alias": "sc" },
+    });
+    let refused = lines(&run(dir.path(), &["decide"], &other.to_string()));
+    assert_eq!(refused[0]["error"]["code"], "key_reused", "{refused:?}");
+    let again = lines(&run(dir.path(), &["save"], &request.to_string()));
+    assert_eq!(again[0]["relative_path"], "Inbox/Note.md", "{again:?}");
+}
+
+#[test]
+fn an_install_that_cannot_write_or_names_no_directory_answers_with_an_error() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("file");
+    std::fs::write(&file, "").unwrap();
+    for (args, code) in [
+        (
+            vec!["install", "skills", file.to_str().unwrap()],
+            "install_error",
+        ),
+        (vec!["install", "skills"], "malformed_request"),
+        (vec!["install"], "malformed_request"),
+    ] {
+        let output = run(dir.path(), &args, "");
+        assert!(!output.status.success());
+        let responses = lines(&output);
+        assert_eq!(responses.len(), 1, "{args:?}");
+        assert_eq!(responses[0]["error"]["code"], code);
+    }
 }

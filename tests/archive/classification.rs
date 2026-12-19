@@ -198,3 +198,35 @@ fn an_invalid_date_is_malformed() {
         "malformed_request"
     );
 }
+
+#[test]
+fn a_decision_applies_to_a_value_written_in_another_case_or_width() {
+    let mut f = Fixture::new();
+    let saved = f.save("k", "# Guide\n\nBody.\n", json!({}));
+    let decide = |f: &mut Fixture, value: &str, verdict: &str| {
+        f.ok(
+            "decide",
+            json!({ "reference": saved["reference"], "facet": "tags", "value": value, "verdict": verdict }),
+        );
+        let c = classification(f, &saved["reference"]);
+        values(&c, "tags")
+    };
+    assert_eq!(decide(&mut f, "frost", "confirm"), vec!["frost"]);
+    assert!(decide(&mut f, "Frost", "reject").is_empty());
+    assert_eq!(decide(&mut f, "ＦＲＯＳＴ", "confirm"), vec!["ＦＲＯＳＴ"]);
+    assert!(decide(&mut f, "frost", "undo").is_empty());
+}
+
+#[test]
+fn undoing_a_rejection_written_in_another_case_restores_the_value() {
+    let mut f = Fixture::new();
+    let saved = f.save("k", "# Guide\n\nBody.\n", json!({ "tags": ["frost"] }));
+    for (value, verdict) in [("FROST", "reject"), ("Frost", "undo")] {
+        f.ok(
+            "decide",
+            json!({ "reference": saved["reference"], "facet": "tags", "value": value, "verdict": verdict }),
+        );
+    }
+    let c = classification(&mut f, &saved["reference"]);
+    assert_eq!(values(&c, "tags"), vec!["frost"]);
+}

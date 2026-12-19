@@ -7,7 +7,8 @@ folder, tags or related documents. Archive preserves the supplied prose,
 including its formatting. Readers can open the file directly.
 
 A supplied destination wins. Otherwise Archive uses available context
-to choose a readable home and a title-based filename. Unclear cases
+to choose a readable home and a title-based filename. A topic supplied
+by one of its aliases counts as the topic itself. Unclear cases
 go to an inbox visible in ordinary searches. A name collision leaves
 the existing document intact and gives the newcomer a distinct name.
 The writer gets the actual path even if further organization fails.
@@ -39,6 +40,7 @@ resolved explicit links count as backlinks. A shared tag alone never
 asserts that one author cited another.
 
 A reader can confirm, reject or undo a classification or relationship.
+Topics and tags that differ only in case or character width are the same.
 The choice survives refresh and index loss. Repeating organization
 with the same rules and unchanged inputs produces the same rule-based
 results without accumulating duplicates. Refresh recomputes rule

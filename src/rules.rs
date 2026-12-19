@@ -110,6 +110,14 @@ impl Vocabulary {
         Self { topics, tags }
     }
 
+    pub fn topic_of_alias(&self, value: &str) -> Option<&str> {
+        let key = normalize(value);
+        self.topics
+            .iter()
+            .find(|t| t.aliases.iter().any(|a| normalize(a) == key))
+            .map(|t| t.name.as_str())
+    }
+
     pub fn canonical_topic(&self, value: &str) -> String {
         let key = normalize(value);
         self.topics

@@ -1,4 +1,5 @@
 use crate::error::Result;
+use crate::paths::create_private_dir;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::Value;
 use std::path::Path;
@@ -79,7 +80,7 @@ fn ordered<'a>(a: &'a str, b: &'a str) -> (&'a str, &'a str) {
 
 impl Store {
     pub fn open(dir: &Path) -> Result<Self> {
-        std::fs::create_dir_all(dir)?;
+        create_private_dir(dir)?;
         let db = Connection::open(dir.join("archive.sqlite3"))?;
         db.execute_batch(
             "PRAGMA journal_mode = WAL;

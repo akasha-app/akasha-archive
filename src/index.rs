@@ -1,4 +1,5 @@
 use crate::error::Result;
+use crate::paths::create_private_dir;
 use crate::text::{self, normalize};
 use rusqlite::{Connection, OptionalExtension, params};
 use std::path::Path;
@@ -57,7 +58,7 @@ fn quoted(term: &str) -> String {
 
 impl Index {
     pub fn open(dir: &Path) -> Result<Self> {
-        std::fs::create_dir_all(dir)?;
+        create_private_dir(dir)?;
         let db = Connection::open(dir.join("index.sqlite3"))?;
         db.execute_batch(
             "PRAGMA journal_mode = WAL;

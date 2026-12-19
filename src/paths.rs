@@ -46,6 +46,14 @@ impl Paths {
     }
 }
 
+pub(crate) fn create_private_dir(path: &Path) -> std::io::Result<()> {
+    let mut builder = std::fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    builder.create(path)
+}
+
 fn absolute(name: &str, path: PathBuf) -> Result<PathBuf> {
     if path.as_os_str().is_empty() || !path.is_absolute() {
         return Err(ArchiveError::Configuration(format!(

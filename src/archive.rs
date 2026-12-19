@@ -1,6 +1,6 @@
 use crate::error::{ArchiveError, Result};
 use crate::index::{Doc, Hit, Index};
-use crate::paths::Paths;
+use crate::paths::{Paths, create_private_dir};
 use crate::rules::{Classification, Rules, Vocabulary};
 use crate::store::{Mark, PROPOSAL_PREFIX, PairState, RETRY_PERIOD_DAYS, Receipt, Store};
 use crate::text::{self, ID_FIELD, normalize, sha256_hex};
@@ -1333,7 +1333,7 @@ impl Archive {
 
     fn scan(&mut self) -> Result<Scan> {
         let root = self.paths.archive_dir().to_path_buf();
-        std::fs::create_dir_all(&root)?;
+        create_private_dir(&root)?;
         let mut scan = Scan::default();
         let mut files: Vec<(String, Vec<u8>)> = Vec::new();
         let mut unreadable_dirs: Vec<String> = Vec::new();

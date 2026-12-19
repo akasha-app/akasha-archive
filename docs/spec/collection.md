@@ -63,6 +63,12 @@ reader can choose any other directory, such as a visible folder among
 their documents. Every save reports the absolute path of the file it
 wrote.
 
+On Unix, the data root, the archive directory, Archive's own data inside
+it and the search indexes are readable only by their owner when Archive
+creates them. A directory that already exists keeps its permissions, so
+a reader can keep an archive in a folder they share; Archive's own data
+and the indexes are still created private.
+
 ## Move and rebuild the collection
 
 Copying the archive directory preserves its records and choices.

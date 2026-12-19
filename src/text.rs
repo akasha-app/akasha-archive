@@ -1,5 +1,7 @@
+use pulldown_cmark::{Event, LinkType, Parser, Tag};
 use sha2::{Digest, Sha256};
 use std::collections::HashSet;
+use std::ops::Range;
 use std::path::{Component, Path, PathBuf};
 use unicode_normalization::UnicodeNormalization;
 
@@ -321,96 +323,195 @@ pub(crate) fn sections(body: &str) -> Vec<Section> {
     sections
 }
 
-pub(crate) fn links(body: &str) -> Vec<String> {
+/// Where the targets of relative links are, without their fragments.
+fn link_places(body: &str) -> Vec<Range<usize>> {
     let mut found = Vec::new();
-    let mut rest = body;
-    while let Some(start) = rest.find("](") {
-        let after = &rest[start + 2..];
-        let Some(end) = after.find(')') else { break };
-        let raw = after[..end].trim();
-        let raw = match raw.strip_prefix('<') {
-            Some(inner) => inner.split('>').next().unwrap_or_default(),
-            None => raw
-                .find(" \"")
-                .or_else(|| raw.find(" '"))
-                .map_or(raw, |i| &raw[..i])
-                .trim(),
+    let mut from = 0;
+    while let Some(start) = body[from..].find("](").map(|i| from + i + 2) {
+        let Some(end) = body[start..].find(')').map(|i| start + i) else {
+            break;
+        };
+        from = end;
+        let raw = body[start..end].trim_start();
+        let (start, raw) = match raw.strip_prefix('<') {
+            Some(inner) => (
+                end - inner.len(),
+                inner.split('>').next().unwrap_or_default(),
+            ),
+            None => (
+                end - raw.len(),
+                raw.find(" \"")
+                    .or_else(|| raw.find(" '"))
+                    .map_or(raw, |i| &raw[..i])
+                    .trim_end(),
+            ),
         };
         let target = raw.split('#').next().unwrap_or_default();
         let external = target.contains("://") || target.starts_with("mailto:");
-        if !target.is_empty() && !external && !found.iter().any(|f| f == target) {
-            found.push(target.to_string());
+        if !target.is_empty() && !external {
+            found.push(start..start + target.len());
         }
-        rest = &after[end..];
     }
     found
 }
 
-/// The text outside fenced blocks and inline code.
-fn without_code(body: &str) -> String {
-    let mut out = String::new();
-    let mut fence: Option<(char, usize)> = None;
-    for line in body.lines() {
-        // The character and length of a fence, and what follows it.
-        let start = line.trim_start();
-        let marker = ['`', '~'].into_iter().find_map(|c| {
-            let after = start.trim_start_matches(c);
-            let length = start.len() - after.len();
-            (length >= 3).then_some((c, length, after))
-        });
-        match (fence, marker) {
-            (None, Some((c, length, after))) if c == '~' || !after.contains('`') => {
-                fence = Some((c, length));
-            }
-            (Some((open, least)), Some((c, length, after)))
-                if c == open && length >= least && after.trim().is_empty() =>
-            {
-                fence = None;
-            }
-            (Some(_), _) => {}
-            (None, _) => {
-                let mut rest = line;
-                while let Some(at) = rest.find('`') {
-                    let run = rest[at..].chars().take_while(|c| *c == '`').count();
-                    let after = &rest[at + run..];
-                    let Some(end) = after.find(&rest[at..at + run]) else {
-                        break;
-                    };
-                    out.push_str(&rest[..at]);
-                    rest = &after[end + run..];
-                }
-                out.push_str(rest);
-            }
+fn distinct(body: &str, places: Vec<Range<usize>>) -> Vec<String> {
+    let mut found: Vec<String> = Vec::new();
+    for place in places {
+        if !found.iter().any(|f| *f == body[place.clone()]) {
+            found.push(body[place].to_string());
         }
-        out.push('\n');
     }
+    found
+}
+
+pub(crate) fn links(body: &str) -> Vec<String> {
+    distinct(body, link_places(body))
+}
+
+/// The text with some parts blanked out, so that every other character
+/// stays at its place.
+fn without(body: &str, unwanted: impl Fn(&Event<'_>) -> bool) -> String {
+    let mut out = String::with_capacity(body.len());
+    let mut kept = 0;
+    for (event, range) in Parser::new(body).into_offset_iter() {
+        if range.start >= kept && unwanted(&event) {
+            out.push_str(&body[kept..range.start]);
+            out.extend(body[range.clone()].bytes().map(|b| match b {
+                b'\r' | b'\n' => b as char,
+                _ => ' ',
+            }));
+            kept = range.end;
+        }
+    }
+    out.push_str(&body[kept..]);
     out
+}
+
+fn is_code(event: &Event<'_>) -> bool {
+    matches!(event, Event::Code(_) | Event::Start(Tag::CodeBlock(_)))
+}
+
+fn without_code(body: &str) -> String {
+    without(body, is_code)
+}
+
+/// Where a Markdown reader sees the targets of relative links, for writing
+/// there. Text that only looks like a link is left out.
+pub(crate) fn editable_links(body: &str) -> Vec<Range<usize>> {
+    let places = link_places(body);
+    let mut found = Vec::new();
+    for (event, range) in Parser::new(body).into_offset_iter() {
+        let Event::Start(Tag::Link { dest_url, .. } | Tag::Image { dest_url, .. }) = event else {
+            continue;
+        };
+        let target = dest_url.split('#').next().unwrap_or_default();
+        // The target comes last, after any image the label holds.
+        let last = places
+            .iter()
+            .rev()
+            .find(|at| range.start <= at.start && at.end <= range.end);
+        if let Some(at) = last
+            && body[at.clone()] == *target
+        {
+            found.push(at.clone());
+        }
+    }
+    found
+}
+
+/// Where the names in `[[name]]` links are, for writing there.
+pub(crate) fn editable_names(body: &str) -> Vec<Range<usize>> {
+    let prose = without(body, |event| {
+        is_code(event) || matches!(event, Event::InlineHtml(_) | Event::Start(Tag::HtmlBlock))
+    });
+    let mut found = named_link_places(&prose);
+    for (event, range) in Parser::new(body).into_offset_iter() {
+        if let Event::Start(Tag::Link { link_type, .. } | Tag::Image { link_type, .. }) = event
+            && matches!(link_type, LinkType::Inline | LinkType::Autolink)
+        {
+            found.retain(|at| at.end <= range.start || range.end <= at.start);
+        }
+    }
+    found.retain(|at| !prose[..at.start].trim_end().ends_with("\\[["));
+    found
+}
+
+/// Where the text after the front matter begins. Other programs also write
+/// front matter with Windows line ends, which `parse` leaves in the body.
+pub(crate) fn body_start(content: &str) -> usize {
+    if !content.starts_with("---\r\n") {
+        return content.len() - parse(content).body.len();
+    }
+    let mut end = 0;
+    for (i, line) in content.split_inclusive('\n').enumerate() {
+        end += line.len();
+        if i > 0 && line.trim_end_matches(['\n', '\r']) == "---" {
+            return end;
+        }
+    }
+    0
+}
+
+/// Where the names in `[[name]]` links are, without label and heading.
+fn named_link_places(prose: &str) -> Vec<Range<usize>> {
+    let mut found = Vec::new();
+    let mut line_start = 0;
+    for line in prose.split_inclusive('\n') {
+        let mut from = 0;
+        while let Some(start) = line[from..].find("[[").map(|i| from + i) {
+            let embedded = line[from..start].ends_with('!');
+            let Some(end) = line[start + 2..].find("]]").map(|i| start + 2 + i) else {
+                break;
+            };
+            let inner = &line[start + 2..end];
+            let name = inner.split(['|', '#']).next().unwrap_or_default();
+            // Inside a table the separator before a label is escaped.
+            let name = name.trim_end_matches('\\').trim_end();
+            let at = line_start + start + 2 + (name.len() - name.trim_start().len());
+            let name = name.trim_start();
+            let attachment = embedded
+                && Path::new(name)
+                    .extension()
+                    .is_some_and(|ext| !ext.eq_ignore_ascii_case("md"));
+            if !name.is_empty() && !attachment {
+                found.push(at..at + name.len());
+            }
+            from = end + 2;
+        }
+        line_start += line.len();
+    }
+    found
 }
 
 /// The documents named by `[[name]]` links, without label and heading.
 pub(crate) fn named_links(body: &str) -> Vec<String> {
     let prose = without_code(body);
-    let mut found: Vec<String> = Vec::new();
-    for line in prose.lines() {
-        let mut rest = line;
-        while let Some(start) = rest.find("[[") {
-            let embedded = rest[..start].ends_with('!');
-            let after = &rest[start + 2..];
-            let Some(end) = after.find("]]") else { break };
-            let name = after[..end].split(['|', '#']).next().unwrap_or_default();
-            // Inside a table the separator before a label is escaped.
-            let name = name.trim_end_matches('\\').trim();
-            let attachment = embedded
-                && Path::new(name)
-                    .extension()
-                    .is_some_and(|ext| !ext.eq_ignore_ascii_case("md"));
-            if !name.is_empty() && !attachment && !found.iter().any(|f| f == name) {
-                found.push(name.to_string());
+    distinct(&prose, named_link_places(&prose))
+}
+
+/// The target of a Markdown link from a document in `folder` to `path`,
+/// both in the archive. Letters of any script stay readable.
+pub(crate) fn relative_link(folder: &str, path: &str) -> String {
+    let from: Vec<&str> = folder.split('/').filter(|part| !part.is_empty()).collect();
+    let to: Vec<&str> = path.split('/').collect();
+    let shared = from
+        .iter()
+        .zip(&to[..to.len() - 1])
+        .take_while(|(a, b)| a == b)
+        .count();
+    let mut out = "../".repeat(from.len() - shared);
+    for c in to[shared..].join("/").chars() {
+        if c.is_whitespace() || c.is_control() || "%()<>#?:\\\"".contains(c) {
+            let mut bytes = [0; 4];
+            for byte in c.encode_utf8(&mut bytes).bytes() {
+                out.push_str(&format!("%{byte:02X}"));
             }
-            rest = &after[end + 2..];
+        } else {
+            out.push(c);
         }
     }
-    found
+    out
 }
 
 /// What a `[[name]]` link and the path of its document have in common.
@@ -576,6 +677,58 @@ mod tests {
         assert!(found.iter().all(|p| p.chars().count() <= 800));
         assert_eq!(found[0], format!("{}\n", "あ".repeat(500)));
         assert!(passages(" \n\n").is_empty());
+    }
+
+    #[test]
+    fn relative_links_keep_letters_and_encode_what_would_end_the_link() {
+        assert_eq!(
+            relative_link("Browse/Topics", "Topics/星の会/a (b) 50%.md"),
+            "../../Topics/星の会/a%20%28b%29%2050%25.md"
+        );
+        assert_eq!(relative_link("A/B", "A/c.md"), "../c.md");
+        assert_eq!(relative_link("A", "A/B/c.md"), "B/c.md");
+        assert_eq!(relative_link("", "c.md"), "c.md");
+    }
+
+    #[test]
+    fn only_what_a_markdown_reader_shows_as_a_link_is_editable() {
+        let body = "[a](a.md) ![b](<b.md> \"t\") [![c](c.png)](d.md#x) \\[e](e.md) `[f](f.md)`\n\n\
+            <!-- [g](g.md) [[h]] -->\n\n    [i](i.md)\n\n[[j|k]] \\[[l]] [m](https://example.test/[[n]]) [[o]]\n\n[o]: p.md\n";
+        let at = |places: Vec<Range<usize>>| {
+            let mut found: Vec<&str> = places.into_iter().map(|at| &body[at]).collect();
+            found.sort_unstable();
+            found
+        };
+        assert_eq!(
+            at(editable_links(body)),
+            vec!["a.md", "b.md", "c.png", "d.md"]
+        );
+        assert_eq!(at(editable_names(body)), vec!["j", "o"]);
+    }
+
+    #[test]
+    fn the_body_starts_after_front_matter_with_any_line_ends() {
+        for (front, body) in [
+            ("---\na: b\n---\n", "text"),
+            ("---\r\na: b\r\n---\r\n", "text"),
+            ("---\r\na: b\r\n---", ""),
+            ("", "---\r\nopen"),
+        ] {
+            assert_eq!(body_start(&format!("{front}{body}")), front.len());
+        }
+    }
+
+    #[test]
+    fn code_is_blanked_without_moving_the_rest() {
+        let text = "a `コード` b\r\n```\r\nc\r\n```\r\nd\n";
+        let blanked = without_code(text);
+        assert_eq!(blanked.len(), text.len());
+        assert_eq!(blanked.find('b'), text.find('b'));
+        assert_eq!(blanked.find('d'), text.rfind('d'));
+        assert!(!blanked.contains('c'));
+        let indented = without_code("- a\n\n    b\n\nc\n\n    d\n");
+        assert!(indented.contains('b'));
+        assert!(!indented.contains('d'));
     }
 
     #[test]

@@ -19,6 +19,8 @@ error codes and rules file are in the [request format](requests.md).
 | Suggest | A reference and topics, tags or related documents, or a topic alias | The recorded suggestions |
 | Decide | A suggestion or named target, and a verdict | The recorded editorial state |
 | Move | A reference, a destination and optionally the preview's version | A preview of affected links, or the new path |
+| Propose | Nothing | Moves and link repairs for the owner to accept or reject |
+| Repair | A reference, optionally the preview's version and the links to repair | A preview of the new targets, or the repaired document's version |
 | Remove | A reference and optionally the preview's version | A preview of affected links, or where the file went in the trash |
 | Merge | The reference that remains, the sources, optionally the versions read and new text | A preview of affected links, or the merged document and what became of each source |
 | Split | A reference, the version read, what remains in it and the text of each new document | The shortened document and the new ones |
@@ -40,7 +42,8 @@ again. Suggest records caller suggestions as described in
 Decide confirms, rejects or undoes a classification, a relationship
 between two documents or a topic alias. It takes either a recorded
 suggestion or a target it names directly, such as the pair of documents
-a lookup returned. It also confirms that a reported copy is a document
+a lookup returned. It rejects a proposed move or link repair, and undoes
+that; accepting one takes a Move or a Repair. It also confirms that a reported copy is a document
 of its own, as in [editing](editing.md#refresh-after-a-direct-edit).
 
 A Move without a version only previews: it changes nothing and returns
@@ -50,7 +53,8 @@ not list them, and Related shows them after the move. A Move with that
 version performs the move, or reports it stale if the document changed
 since the preview.
 
-Remove and Merge preview the same way when they get no version. To
+Repair works the same way for the broken links of one document, and so do
+Remove and Merge when they get no version. To
 perform a merge, the caller gives the version of every document in it.
 [Editing](editing.md#remove-restore-and-purge) says what becomes of the
 documents.

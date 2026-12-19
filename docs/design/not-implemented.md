@@ -5,14 +5,6 @@ What Archive is meant to do and the command does not do today. The
 these is built, its promises move there. The reasons and open choices are
 in the [design review](questions.md).
 
-## Proposed moves and link repairs
-
-Archive would suggest a better home for a filed document, with the
-reason and the affected links, and offer to repair links a move broke.
-The owner would accept or reject each one. Today a caller previews and
-performs a move it chose itself, and Archive reports broken links without
-repairing them.
-
 ## Merging topics
 
 Two names for one topic would become one on approval, with both names

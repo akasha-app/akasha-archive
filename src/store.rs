@@ -122,6 +122,8 @@ impl Store {
                  id INTEGER PRIMARY KEY AUTOINCREMENT, doc TEXT NOT NULL, text TEXT NOT NULL,
                  created INTEGER NOT NULL);
              CREATE TABLE IF NOT EXISTS locations (id TEXT PRIMARY KEY, path TEXT NOT NULL);
+             CREATE TABLE IF NOT EXISTS formers (
+                 path TEXT NOT NULL, id TEXT NOT NULL, PRIMARY KEY (path, id));
              CREATE TABLE IF NOT EXISTS path_ids (path TEXT PRIMARY KEY, id TEXT NOT NULL);
              CREATE TABLE IF NOT EXISTS retired (id TEXT PRIMARY KEY);
              CREATE TABLE IF NOT EXISTS discarded (
@@ -652,7 +654,25 @@ impl Store {
             .optional()?)
     }
 
+    /// Remembers that the document was here, unless it is now at `path`.
+    fn leave_location(&self, id: &str, path: Option<&str>) -> Result<()> {
+        self.db.execute(
+            "INSERT OR IGNORE INTO formers (path, id)
+             SELECT path, id FROM locations WHERE id = ?1 AND path IS NOT ?2",
+            params![id, path],
+        )?;
+        Ok(())
+    }
+
+    /// The paths documents had before, with their references.
+    pub fn formers(&self) -> Result<Vec<(String, String)>> {
+        let mut statement = self.db.prepare("SELECT path, id FROM formers")?;
+        let rows = statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
     pub fn set_location(&self, id: &str, path: &str) -> Result<()> {
+        self.leave_location(id, Some(path))?;
         self.db.execute(
             "INSERT OR REPLACE INTO locations (id, path) VALUES (?1, ?2)",
             [id, path],
@@ -693,6 +713,7 @@ impl Store {
     }
 
     pub fn forget_location(&self, id: &str) -> Result<()> {
+        self.leave_location(id, None)?;
         self.db
             .execute("DELETE FROM locations WHERE id = ?1", [id])?;
         Ok(())

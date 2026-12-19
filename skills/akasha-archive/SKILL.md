@@ -90,8 +90,21 @@ without a `version` only preview: show the user what would go and the
 - `purge` with `references` erases documents from the trash for good.
   Name them to the user and call it only after they confirm those.
 
-Archive does not rewrite links. Offer to revise the documents in
-`affected_links`.
+A move or removal does not rewrite links. Offer to `repair` the documents
+in `affected_links`.
+
+## Tidy up
+
+`propose` lists `moves` to a better folder and `repairs` of broken links.
+Show them to the user with their reasons, and apply only what the user
+accepts:
+
+- A move: `move` with the `reference`, `destination` and `version` of the
+  proposal.
+- A repair: `repair` with its `reference` and `version`, and with `links`
+  when the user accepts only some.
+- A refusal: `decide` with `"verdict": "reject"`, the `reference`, and the
+  `destination` or the `link`. It is then not proposed again.
 
 ## Classify and decide
 

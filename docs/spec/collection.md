@@ -50,6 +50,13 @@ Once filed, a document stays where the reader placed or found it until
 someone moves it. Changing a title or correcting a tag alone does not
 rename the file.
 
+On request, Archive proposes a move for a document it filed whose topic,
+date or kind now gives it another home, with the reason and the documents
+whose links the move would break. A document in a folder the reader chose
+is left out, as is one that still belongs to the topic of its folder. The
+reader accepts a proposal by performing the move. A rejected home is not
+proposed again unless the reader undoes the rejection.
+
 See [search and discovery](discovery.md) for how readers find records.
 
 ## Browse by topic and tag
@@ -106,7 +113,8 @@ a refresh reports it like any other
 
 Some things stay on the computer where they arose: the answers kept for
 [retries](callers.md#retries), the references of suggestions, proposals
-kept from a revision and the bytes a revision replaced.
+kept from a revision, the bytes a revision replaced and where documents
+were before they moved.
 
 ## Move and rebuild the collection
 

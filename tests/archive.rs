@@ -10,6 +10,7 @@ mod archive {
     mod moves;
     #[cfg(unix)]
     mod permissions;
+    mod proposals;
     mod refresh;
     mod retries;
     mod revisions;

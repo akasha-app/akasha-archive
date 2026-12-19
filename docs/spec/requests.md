@@ -14,9 +14,9 @@ akasha-archive --version
 ```
 
 The operation is one of `save`, `read`, `revise`, `search`, `similar`,
-`related`, `classify`, `suggest`, `decide`, `move`, `remove`, `merge`,
-`split`, `trash`, `restore`, `purge`, `vocabulary`, `refresh`, `browse`,
-`embed` and `status`. Stdin holds JSON objects, one after another;
+`related`, `classify`, `suggest`, `decide`, `move`, `propose`, `repair`,
+`remove`, `merge`, `split`, `trash`, `restore`, `purge`, `vocabulary`,
+`refresh`, `browse`, `embed` and `status`. Stdin holds JSON objects, one after another;
 whitespace or newlines separate them. Empty stdin counts as one empty
 object. Each object gets one response on its own line of stdout. The
 exit status is zero only when every request succeeded and the stream
@@ -68,8 +68,10 @@ relative to the archive directory.
 | `related` | `reference` or `path` | `reference`, `links`, `unresolved`, `backlinks`, `shared`, `suggested`, `confirmed` |
 | `classify` | `reference` or `path`; `set` with `date`, `kind`, `topics`, `tags`; `clear` with `date: true`, `kind: true`, `topics`, `tags` | `reference`, `classification` |
 | `suggest` | `reference` or `path` with `topics`, `tags`, `related`; or `alias` (`topic`, `alias`) | `suggestions`, each with `id` and `suggestion` |
-| `decide` | `verdict` and one target: `suggestion`; `reference` with `facet` and `value`; `pair` of two references; `alias` (`topic`, `alias`); `original` with `copy` | `decided` and the recorded state |
+| `decide` | `verdict` and one target: `suggestion`; `reference` with `facet` and `value`; `pair` of two references; `alias` (`topic`, `alias`); `original` with `copy`; `reference` with the `destination` of a proposed move; `reference` with the `link` of a proposed repair | `decided` and the recorded state |
 | `move` | `reference` or `path`, `destination`, optional `version` | `moved`, `reference`, `relative_path`; as a preview `destination`, `version`, `affected_links`; when performed `outcome`, `path`, `version`, `affected_links`; when stale `outcome`, `current_version` |
+| `propose` | `limit` | `moves`, each with `reference`, `relative_path`, `title`, `destination`, `version`, `reason` (`facet`, `value`, `sources`) and `affected_links`; `repairs`, each as a preview of `repair`; `more` |
+| `repair` | `reference` or `path`, optional `version` and `links` | `repaired`, `reference`, `relative_path`, `links`, each with `link`, `replacement` and `target`; as a preview `version`; when performed as `revise`; when stale `outcome`, `current_version` |
 | `remove` | `reference` or `path`, optional `version` | `removed`, `reference`, `relative_path`; as a preview `version`, `affected_links`; when performed `outcome`, `path`, `version`, `affected_links`; when stale `outcome`, `current_version` |
 | `merge` | `reference` or `path` of the document that remains; `sources`, each with `reference` or `path` and `version`; optional `version`, and `text` or `passage` | `merged`, `reference`, `sources`; as a preview `relative_path`, `version`; when performed as `revise`; when stale `outcome`, `current_version`, `proposal` |
 | `split` | `key`, `reference` or `path`, `version`, `text` or `passage`; `parts`, each with the fields of `save` except `key` | As `revise`, and `parts`, each as `save` returns it; when stale, only those an interrupted attempt had saved |
@@ -89,7 +91,15 @@ each with a `step` and an error `code`; repeating the request with the
 same key finishes them.
 `outcome` is `applied`, `kept_separately` or `stale`. `verdict` is
 `confirm`, `reject` or `undo`; `facet` is `topics`, `tags`, `date` or
-`kind`. A `copy` accepts only `confirm`.
+`kind`. A `copy` accepts only `confirm`. A proposed move or repair accepts
+only `reject` and `undo`; rejecting a move rejects its folder.
+
+In `propose` the `limit` applies to the moves and to the repairs alike,
+and `more` says that either list was cut. The `link` of a repair is the
+link as `related` lists it under `unresolved`, and `links` in a request
+holds such links. Without `links`, every proposed repair of the document
+is meant, and a rejected one only when `links` names it. A `target` is
+relative to the archive directory.
 
 In `merge` each source in the response has a `reference` and a
 `relative_path`. A preview adds its `version` and `affected_links`; a

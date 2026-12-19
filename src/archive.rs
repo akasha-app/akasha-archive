@@ -12,6 +12,8 @@ use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
 
+mod proposals;
+
 const DEFAULT_LIMIT: usize = 10;
 const PASSAGES_PER_RESULT: usize = 3;
 const SIMILARITY_THRESHOLD: f64 = 0.1;
@@ -259,6 +261,14 @@ fn relative_destination(value: &str) -> Result<PathBuf> {
         return Err(invalid());
     }
     Ok(path)
+}
+
+fn diary_folder(date: &str) -> PathBuf {
+    PathBuf::from("Diary").join(&date[..4]).join(&date[5..7])
+}
+
+fn topic_folder(topic: &str) -> PathBuf {
+    PathBuf::from("Topics").join(text::file_name(topic))
 }
 
 fn markdown_file(path: &Path) -> Result<()> {
@@ -519,6 +529,8 @@ impl Archive {
             "suggest" => self.with_receipt(op, request, Self::suggest),
             "decide" => self.with_receipt(op, request, Self::decide),
             "move" => self.with_receipt(op, request, Self::relocate),
+            "repair" => self.with_receipt(op, request, Self::repair),
+            "propose" => self.propose(&request),
             "remove" => self.with_receipt(op, request, Self::remove),
             "merge" => self.with_receipt(op, request, Self::merge),
             "split" => {
@@ -845,13 +857,8 @@ impl Archive {
                 }
             }
             None => match (date, kind) {
-                (Some(date), Some("diary")) => PathBuf::from("Diary")
-                    .join(&date[..4])
-                    .join(&date[5..7])
-                    .join(format!("{date} {name}")),
-                _ if topics.len() == 1 => PathBuf::from("Topics")
-                    .join(text::file_name(&topics[0]))
-                    .join(&name),
+                (Some(date), Some("diary")) => diary_folder(date).join(format!("{date} {name}")),
+                _ if topics.len() == 1 => topic_folder(&topics[0]).join(&name),
                 _ => PathBuf::from("Inbox").join(&name),
             },
         };
@@ -970,11 +977,12 @@ impl Archive {
         let current = self.current_bytes(&doc)?;
         let fresh = sha256_hex(&current) == version;
         let Revision { text, proposal } = self.revision(request, &current, fresh)?;
-        let now = now_seconds();
         let revised = match text {
             Some(revised) if fresh => revised,
             _ => {
-                let proposal = self.store.keep_proposal(&doc.id, &proposal, now)?;
+                let proposal = self
+                    .store
+                    .keep_proposal(&doc.id, &proposal, now_seconds())?;
                 return Ok(json!({
                     "outcome": "stale",
                     "reference": doc.id,
@@ -983,12 +991,24 @@ impl Archive {
                 }));
             }
         };
+        self.replace(&doc, &current, revised.into_bytes(), &proposal)
+    }
+
+    /// Replaces the text of a document that was `current` a moment ago.
+    /// When that cannot be done safely, keeps `proposal` instead.
+    fn replace(
+        &mut self,
+        doc: &Doc,
+        current: &[u8],
+        bytes: Vec<u8>,
+        proposal: &str,
+    ) -> Result<Value> {
+        let now = now_seconds();
         let path = self.paths.archive_dir().join(&doc.path);
-        let bytes = revised.into_bytes();
         let staged = stage(&path, &bytes)?;
         let kept_separately = |archive: &Self| -> Result<Value> {
             let _ = std::fs::remove_file(&staged);
-            let proposal = archive.store.keep_proposal(&doc.id, &proposal, now)?;
+            let proposal = archive.store.keep_proposal(&doc.id, proposal, now)?;
             Ok(json!({
                 "outcome": "kept_separately",
                 "reference": doc.id,
@@ -1164,6 +1184,9 @@ impl Archive {
         }
         if let Some(copy) = request.str("copy")? {
             return self.decide_copy(request.required("original")?, copy, verdict);
+        }
+        if let Some(response) = self.decide_proposal(request, verdict)? {
+            return Ok(response);
         }
         let doc = self.resolve(request)?;
         let facet = facet_name(request.required("facet")?)?;

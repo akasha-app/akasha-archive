@@ -18,8 +18,12 @@ automatically. Offer later moves with the old path, destination, reason
 and affected links. Even moving an inbox item requires accepting the
 proposal. This costs a review step but keeps saved paths predictable.
 
-**Decision.** Place once on intake, as described. Proposed moves are
-[not implemented yet](not-implemented.md#proposed-moves-and-link-repairs).
+**Decision.** Place once on intake, as described. Archive proposes
+later moves and the repair of links a move broke, and leaves both to the
+owner
+([decision](../adr/20261220-propose-moves-and-link-repairs-for-the-owner-to-accept.md)).
+It proposes a move only for a document in a folder Archive itself files
+into: any other folder was someone's choice.
 
 ## Which paths should work without Archive?
 
@@ -169,9 +173,8 @@ synchronization. A folder copy can preserve
 the current collection but cannot recover overwritten versions.
 
 **Decision.** The first version has every operation in the
-[calling spec](../spec/callers.md). Proposed moves come later, with the rest
-of what is [not implemented yet](not-implemented.md); until then a reader
-moves files with Move.
+[calling spec](../spec/callers.md). What is left is listed in
+[not implemented yet](not-implemented.md).
 
 ## How do these choices interact?
 

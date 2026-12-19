@@ -22,10 +22,19 @@ silently assigns one document's decisions to both.
 ## Links and removal
 
 Before an Archive-assisted move, the reader can see which documents link
-to the one being moved. Archive never rewrites links in authored prose,
-so relative links may break. Related lists a document's broken links as
+to the one being moved. A move leaves the links in authored prose as they
+are, so relative links may break. Related lists a document's broken links as
 unresolved, and a link to a copy awaiting review counts as one.
 References from outside the collection may be unknown.
+
+Archive proposes a repair for a broken link when it knows what the link
+led to: a document that moved or was merged into another since, or
+whatever stood beside the document before it moved itself. It knows the
+moves it performed or recognized on this computer. A link that could mean
+several documents gets no proposal. Accepting a repair replaces only the
+targets of the links and keeps the text it replaced, as a revision does.
+A rejected repair is not proposed again unless the reader undoes the
+rejection.
 
 A refresh confirms an external removal when the file is gone, no moved
 copy matches it and its folder can still be read. When a folder cannot

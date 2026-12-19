@@ -477,9 +477,7 @@ impl Index {
         Ok(found)
     }
 
-    /// The only document a `[[name]]` link can mean. One that fits several
-    /// means none of them: picking one would be a guess.
-    fn path_named(&self, name: &str) -> Result<Option<String>> {
+    fn paths_named(&self, name: &str) -> Result<Vec<String>> {
         let column = if name.contains('/') {
             "link_path"
         } else {
@@ -488,10 +486,19 @@ impl Index {
         let mut statement = self.db.prepare_cached(&format!(
             "SELECT path FROM docs WHERE {column} = ?1 LIMIT 2"
         ))?;
-        let mut paths = statement
-            .query_map([name], |row| row.get(0))?
-            .collect::<std::result::Result<Vec<String>, _>>()?;
+        let rows = statement.query_map([name], |row| row.get(0))?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// The only document a `[[name]]` link can mean. One that fits several
+    /// means none of them: picking one would be a guess.
+    pub fn path_named(&self, name: &str) -> Result<Option<String>> {
+        let mut paths = self.paths_named(name)?;
         Ok(if paths.len() == 1 { paths.pop() } else { None })
+    }
+
+    pub fn is_named(&self, name: &str) -> Result<bool> {
+        Ok(!self.paths_named(name)?.is_empty())
     }
 
     pub fn linking_to(&self, path: &str) -> Result<Vec<String>> {

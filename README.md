@@ -15,12 +15,14 @@ between versions. What works today:
 | Search | Match words in English and Japanese, filter by folder, date, kind, topic and tag; with a local model, match meaning across both languages |
 | Find similar writing | Compare wording and meaning with a document, a section or a quote |
 | Browse | Generate pages that link to every document of a topic or tag, for any Markdown reader |
+| Tidy up | Propose a better place for a filed document and repairs for links a move broke, each applied only when accepted |
 | Explore relationships | Follow links and backlinks, shared topics and tags, confirmed and suggested relationships |
 | Revise | Replace a passage or the whole text, with stale edits kept instead of applied |
 | Remove and restore | Move a document to the trash, bring it back, or erase it for good |
 | Merge and split | Make one document of several, or several of one, with text the caller writes; references to a merged document keep working |
 
-Proposed moves are designed but [not implemented yet](docs/design/not-implemented.md).
+[Not implemented yet](docs/design/not-implemented.md) lists what is
+designed but missing.
 
 ## Install
 

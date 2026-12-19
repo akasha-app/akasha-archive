@@ -75,9 +75,12 @@ impl Lists {
             index.push_str(&format!(
                 "- [{}]({group}/{})\n",
                 label(&list.name),
-                encoded(&file)
+                text::relative_link("", &file)
             ));
-            pages.insert(Path::new(FOLDER).join(group).join(file), page(list));
+            pages.insert(
+                Path::new(FOLDER).join(group).join(file),
+                page(list, &format!("{FOLDER}/{group}")),
+            );
         }
         pages.insert(self::index(root)?, marked(&index));
         Ok(pages)
@@ -94,31 +97,18 @@ fn marked(body: &str) -> String {
     format!("---\n{FIELD}: {}\n---\n{body}", sha256_hex(body.as_bytes()))
 }
 
-fn page(mut list: List) -> String {
+fn page(mut list: List, folder: &str) -> String {
     list.entries
         .sort_by_cached_key(|(title, path)| (normalize(title), path.clone()));
     let mut body = format!("# {}\n\n", list.name);
     for (title, path) in &list.entries {
-        body.push_str(&format!("- [{}](../../{})\n", label(title), encoded(path)));
+        body.push_str(&format!(
+            "- [{}]({})\n",
+            label(title),
+            text::relative_link(folder, path)
+        ));
     }
     marked(&body)
-}
-
-/// The path as the target of a Markdown link. Letters of any script stay
-/// readable.
-fn encoded(path: &str) -> String {
-    let mut out = String::new();
-    for c in path.chars() {
-        if c.is_whitespace() || c.is_control() || "%()<>#?\\\"".contains(c) {
-            let mut bytes = [0; 4];
-            for byte in c.encode_utf8(&mut bytes).bytes() {
-                out.push_str(&format!("%{byte:02X}"));
-            }
-        } else {
-            out.push(c);
-        }
-    }
-    out
 }
 
 /// Whether the file is a page this module wrote, edited or not.
@@ -196,14 +186,6 @@ pub(crate) fn written(root: &Path) -> Result<Vec<PathBuf>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn link_targets_keep_letters_and_encode_what_would_end_the_link() {
-        assert_eq!(
-            encoded("Topics/星の会/a (b) 50%.md"),
-            "Topics/星の会/a%20%28b%29%2050%25.md"
-        );
-    }
 
     #[test]
     fn names_that_would_share_a_file_get_files_of_their_own() {

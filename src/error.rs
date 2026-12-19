@@ -6,6 +6,10 @@ pub enum ArchiveError {
     UnknownReference,
     #[error("the document was removed")]
     Removed,
+    #[error("the document is in the trash")]
+    Trashed,
+    #[error("the trash holds no document with this reference")]
+    NotInTrash,
     #[error("several files carry this identity")]
     AmbiguousCopy,
     #[error("the file cannot be read")]
@@ -39,6 +43,8 @@ impl ArchiveError {
         match self {
             Self::UnknownReference => "unknown_reference",
             Self::Removed => "removed",
+            Self::Trashed => "trashed",
+            Self::NotInTrash => "not_in_trash",
             Self::AmbiguousCopy => "ambiguous_copy",
             Self::Unreadable => "unreadable",
             Self::KeyReused => "key_reused",

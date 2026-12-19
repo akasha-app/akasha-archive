@@ -19,6 +19,12 @@ error codes and rules file are in the [request format](requests.md).
 | Suggest | A reference and topics, tags or related documents, or a topic alias | The recorded suggestions |
 | Decide | A suggestion or named target, and a verdict | The recorded editorial state |
 | Move | A reference, a destination and optionally the preview's version | A preview of affected links, or the new path |
+| Remove | A reference and optionally the preview's version | A preview of affected links, or where the file went in the trash |
+| Merge | The reference that remains, the sources, optionally the versions read and new text | A preview of affected links, or the merged document and what became of each source |
+| Split | A reference, the version read, what remains in it and the text of each new document | The shortened document and the new ones |
+| Look in the trash | Nothing | The documents in it, when each was removed and what it was merged into |
+| Restore | A reference in the trash and optionally a destination | The document's path and version |
+| Purge | References in the trash | The references erased |
 | Look up vocabulary | A name or prefix | Matching topics, aliases and tags |
 | Refresh | Nothing | What was added, changed, moved or removed, what cannot be read and which copies need review |
 | Status | Nothing | Archive and index locations, coverage, last scan and retry period |
@@ -42,10 +48,18 @@ not list them, and Related shows them after the move. A Move with that
 version performs the move, or reports it stale if the document changed
 since the preview.
 
+Remove and Merge preview the same way when they get no version. To
+perform a merge, the caller gives the version of every document in it.
+[Editing](editing.md#remove-restore-and-purge) says what becomes of the
+documents.
+
 ## References and versions
 
 Every saved document has a reference. It survives moves Archive performs
-or recognizes, as in [editing](editing.md). A path names whatever file
+or recognizes, as in [editing](editing.md). The reference of a merged
+document leads to the one that holds its text now, and the response
+carries that document's own reference. Removing needs a document's own
+reference, so an old one never removes the merged text. A path names whatever file
 is there now and may later name another document, so a caller that keeps
 a pointer, such as a Cortex memory's source, keeps the reference. An
 operation that starts from a document accepts either. Related documents
@@ -116,7 +130,8 @@ left without a response may or may not have run; the caller repeats it
 with the same request key.
 
 A caller can tell these failures apart: an unknown reference, a removed
-document, an ambiguous copy, an unreadable file, a reused request key
+document, a document in the trash, one that is not in the trash, an
+ambiguous copy, an unreadable file, a reused request key
 with different input, a passage that is missing or not unique, semantic
 search unavailable for a lookup restricted to it, and a malformed
 request. A stale or separately kept revision is an outcome, not a
@@ -125,7 +140,7 @@ failure.
 ## Retries
 
 Every request that changes the archive can carry a request key chosen
-by the caller, and a save must. Within the retry period, repeating a
+by the caller, and a save or a split must. Within the retry period, repeating a
 request with the same key and input returns the response it first
 produced and changes nothing again, even if the document has changed
 since. A request that failed is not remembered; repeating it runs it

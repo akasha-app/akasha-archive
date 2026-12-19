@@ -350,6 +350,14 @@ impl Index {
             .optional()?)
     }
 
+    pub fn has_copies(&self, id: &str) -> Result<bool> {
+        Ok(self
+            .db
+            .query_row("SELECT 1 FROM ambiguous WHERE id = ?1", [id], |_| Ok(()))
+            .optional()?
+            .is_some())
+    }
+
     pub fn clear_ambiguous(&self, path: &str) -> Result<()> {
         self.db
             .execute("DELETE FROM ambiguous WHERE path = ?1", [path])?;

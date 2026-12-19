@@ -7,6 +7,7 @@ mod rules;
 mod store;
 mod text;
 mod time;
+mod trash;
 
 pub use archive::*;
 pub use error::*;

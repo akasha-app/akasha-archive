@@ -52,6 +52,16 @@ pub(crate) enum Decision {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         path: Option<String>,
     },
+    /// Someone moved the document to the trash. `into` names the document
+    /// that answers for it from then on.
+    Discard {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        into: Option<String>,
+    },
+    Restore {
+        id: String,
+    },
 }
 
 #[derive(Debug, Serialize, Deserialize)]

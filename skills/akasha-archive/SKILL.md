@@ -1,6 +1,6 @@
 ---
 name: akasha-archive
-description: Save finished writing in Akasha Archive and find, cite, classify and revise it. Use when a piece of writing is done and should be kept as a document, or when the user asks to find or quote something they wrote.
+description: Save finished writing in Akasha Archive and find, cite, classify, revise, merge, split and remove it. Use when a piece of writing is done and should be kept as a document, when the user asks to find or quote something they wrote, or when they want saved documents merged, split, deleted or restored.
 ---
 
 # Akasha Archive
@@ -57,6 +57,37 @@ Read first, then send the `version` you read:
 or `"text"` for the whole document. The `outcome` is `applied`,
 `kept_separately` or `stale`. On `stale`, read again, show the user what
 changed and ask before retrying.
+
+## Remove, merge and split
+
+Call these only when the user asked for the change. `remove` and `merge`
+without a `version` only preview: show the user what would go and the
+`affected_links`, then repeat with the versions from the preview.
+
+- `remove` moves a document to the trash.
+- `merge` keeps the document in `reference` and moves `sources` to the
+  trash. You write the merged text; read every document first and lose
+  nothing the user did not agree to drop. Leave out `text` when the
+  remaining document already says it all.
+
+  ```json
+  {"reference": "...", "version": "...", "text": "...", "sources": [{"reference": "...", "version": "..."}]}
+  ```
+
+- `split` saves `parts` as new documents and shortens the original. It
+  needs a `key`. Each part takes the fields of `save`.
+
+  ```json
+  {"key": "<new unique key>", "reference": "...", "version": "...", "text": "what remains", "parts": [{"text": "..."}]}
+  ```
+
+- `trash` lists removed documents, and `restore` with a `reference`
+  brings one back.
+- `purge` with `references` erases documents from the trash for good.
+  Name them to the user and call it only after they confirm those.
+
+Archive does not rewrite links. Offer to revise the documents in
+`affected_links`.
 
 ## Classify and decide
 

@@ -56,7 +56,7 @@ See [search and discovery](discovery.md) for how readers find records.
 
 One archive directory holds the records and everything that must
 survive with them: editorial choices, document identities, local rules
-and the topics, tags and relationships callers supplied. Search indexes
+the topics, tags and relationships callers supplied, and the trash. Search indexes
 and what serves only one computer live outside it, under the absolute
 directory named by `AKASHA_DATA` (default `~/.local/share/akasha`),
 which other Akasha tools share. That directory stays on one computer.

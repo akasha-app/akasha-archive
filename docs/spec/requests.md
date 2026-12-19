@@ -12,8 +12,9 @@ akasha-archive install skills <dir>
 ```
 
 The operation is one of `save`, `read`, `revise`, `search`, `similar`,
-`related`, `classify`, `suggest`, `decide`, `move`, `vocabulary`,
-`refresh` and `status`. Stdin holds JSON objects, one after another;
+`related`, `classify`, `suggest`, `decide`, `move`, `remove`, `merge`,
+`split`, `trash`, `restore`, `purge`, `vocabulary`, `refresh` and
+`status`. Stdin holds JSON objects, one after another;
 whitespace or newlines separate them. Empty stdin counts as one empty
 object. Each object gets one response on its own line of stdout. The
 exit status is zero only when every request succeeded and the stream
@@ -34,7 +35,7 @@ must be absolute paths.
 
 | Field | In | Meaning |
 | --- | --- | --- |
-| `key` | Requests that change the archive | Request key for retries; required by `save` |
+| `key` | Requests that change the archive | Request key for retries; required by `save` and `split`; must not start with U+001F |
 | `reference` | Requests and responses | The document's reference |
 | `path` | Requests | A path relative to the archive directory, instead of `reference` |
 | `path` | Responses | The absolute path of the file |
@@ -60,18 +61,34 @@ relative to the archive directory.
 | `suggest` | `reference` or `path` with `topics`, `tags`, `related`; or `alias` (`topic`, `alias`) | `suggestions`, each with `id` and `suggestion` |
 | `decide` | `verdict` and one target: `suggestion`; `reference` with `facet` and `value`; `pair` of two references; `alias` (`topic`, `alias`); `original` with `copy` | `decided` and the recorded state |
 | `move` | `reference` or `path`, `destination`, optional `version` | `moved`, `reference`, `relative_path`; as a preview `destination`, `version`, `affected_links`; when performed `outcome`, `path`, `version`, `affected_links`; when stale `outcome`, `current_version` |
+| `remove` | `reference` or `path`, optional `version` | `removed`, `reference`, `relative_path`; as a preview `version`, `affected_links`; when performed `outcome`, `path`, `version`, `affected_links`; when stale `outcome`, `current_version` |
+| `merge` | `reference` or `path` of the document that remains; `sources`, each with `reference` or `path` and `version`; optional `version`, and `text` or `passage` | `merged`, `reference`, `sources`; as a preview `relative_path`, `version`; when performed as `revise`; when stale `outcome`, `current_version`, `proposal` |
+| `split` | `key`, `reference` or `path`, `version`, `text` or `passage`; `parts`, each with the fields of `save` except `key` | As `revise`, and `parts`, each as `save` returns it; when stale, only those an interrupted attempt had saved |
+| `trash` | nothing | `documents`, the latest removal first, each with `reference`, `title`, `path`, `relative_path`, `version`, `trashed_at`, `merged_into` |
+| `restore` | `reference`, optional `destination` | As `save` |
+| `purge` | `references` | `purged` |
 | `vocabulary` | `prefix` | `topics` (`name`, `aliases`), `tags` (`name`) |
 | `refresh` | nothing | `changed`, `moved`, `added`, `removed`, `unreadable`, `ambiguous`, `last_scan` |
 | `status` | nothing | `archive_dir`, `index_dir`, `documents`, `last_scan`, `coverage`, `retry_period_days` |
 
 A `destination` ending in `/` names a folder. Save then names the file
-after its title, and Move keeps the file's name. Otherwise it names a file ending in `.md`. When Save or Revise wrote the
+after its title, and Move keeps the file's name, as Restore does. Otherwise it names a file ending in `.md`. When Save or Revise wrote the
 file but could not finish, the response also lists `remaining` steps,
 each with a `step` and an error `code`; repeating the request with the
 same key finishes them.
 `outcome` is `applied`, `kept_separately` or `stale`. `verdict` is
 `confirm`, `reject` or `undo`; `facet` is `topics`, `tags`, `date` or
 `kind`. A `copy` accepts only `confirm`.
+
+In `merge` each source in the response has a `reference` and a
+`relative_path`. A preview adds its `version` and `affected_links`; a
+stale merge its `current_version`; a merge performed its
+`affected_links` and `trashed`, with an error `code` when that is
+`false` and the source stayed where it was. That `code` is `stale` when
+the source changed during the merge. The `text` or `passage` of
+`merge` and `split` applies to the document named by `reference`. In
+`trash` a `path` is where the file is now and a `relative_path` where it
+was in the archive; `trashed_at` is null when Archive does not know.
 
 A `heading` is the list of headings leading to a section, as a passage
 returns it. A `reference` beside a `quote` names the document quoted, so
@@ -127,14 +144,16 @@ message is for people and never contains document text.
 | Code | Meaning |
 | --- | --- |
 | `unknown_reference` | No document has this reference or path |
-| `removed` | A refresh confirmed that the document was removed |
-| `ambiguous_copy` | The path is a copy carrying another document's identity |
+| `removed` | A refresh confirmed that the document was removed, or it was purged |
+| `trashed` | The document is in the trash |
+| `not_in_trash` | The trash holds no document with this reference |
+| `ambiguous_copy` | The path is a copy carrying another document's identity, or another file carries the identity of the document to remove or restore |
 | `unreadable` | The file cannot be read |
 | `key_reused` | The request key was used with different input |
 | `passage_missing` | The passage does not occur in the version read |
 | `passage_not_unique` | The passage occurs more than once in the version read |
 | `semantic_unavailable` | A lookup restricted to semantic search cannot run |
-| `invalid_destination` | The destination leaves the archive, passes through a link, is hidden, is not a `.md` file or, for a move, is taken |
+| `invalid_destination` | The destination leaves the archive, passes through a link, is hidden, is not a `.md` file or, for a move or a restore, is taken |
 | `malformed_request` | The request, its operation or the stream is not valid |
 | `invalid_configuration` | The environment or the rules file is not valid |
 | `skill_conflict` | The skill to install is already there with other content |

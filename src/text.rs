@@ -244,6 +244,39 @@ pub(crate) fn prose(text: &str) -> String {
         .join("\n")
 }
 
+/// Pieces of a section short enough for an embedding model, cut between
+/// lines where a line fits.
+pub(crate) fn passages(prose: &str) -> Vec<String> {
+    const LENGTH: usize = 800;
+    let mut found = Vec::new();
+    let mut current = String::new();
+    let mut length = 0;
+    for line in prose.split_inclusive('\n') {
+        let chars: Vec<char> = line.chars().collect();
+        for piece in chars.chunks(LENGTH) {
+            if length + piece.len() > LENGTH {
+                found.push(std::mem::take(&mut current));
+                length = 0;
+            }
+            current.extend(piece);
+            length += piece.len();
+        }
+    }
+    found.push(current);
+    found.retain(|passage| !passage.trim().is_empty());
+    found
+}
+
+/// The beginning of a passage nobody searched for by its words.
+pub(crate) fn opening(passage: &str) -> String {
+    const LENGTH: usize = 160;
+    let squeezed = passage.split_whitespace().collect::<Vec<_>>().join(" ");
+    match squeezed.char_indices().nth(LENGTH) {
+        Some((end, _)) => format!("{}…", &squeezed[..end]),
+        None => squeezed,
+    }
+}
+
 fn heading_level(line: &str) -> Option<(usize, &str)> {
     let level = line.chars().take_while(|c| *c == '#').count();
     if !(1..=6).contains(&level) {
@@ -528,6 +561,21 @@ mod tests {
         let headings: Vec<_> = found.iter().map(|s| s.heading.join("/")).collect();
         assert_eq!(headings, vec!["A", "A/B", "A/B/C", "A/D"]);
         assert!(found[1].text.contains("# not"));
+    }
+
+    #[test]
+    fn passages_cut_between_lines_and_lose_nothing() {
+        let prose = format!(
+            "{}\n{}\n\n{}\n",
+            "あ".repeat(500),
+            "b".repeat(400),
+            "c".repeat(2000)
+        );
+        let found = passages(&prose);
+        assert_eq!(found.concat(), prose);
+        assert!(found.iter().all(|p| p.chars().count() <= 800));
+        assert_eq!(found[0], format!("{}\n", "あ".repeat(500)));
+        assert!(passages(" \n\n").is_empty());
     }
 
     #[test]

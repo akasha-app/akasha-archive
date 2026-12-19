@@ -1,0 +1,36 @@
+{"key": "guide", "kind": "guide", "topics": ["Star Club"], "text": "# Field guide\n\n## Light\n\nUse a dim red lamp to keep your eyes adjusted to the dark. White light undoes twenty minutes of waiting.\n\n## Warmth\n\nWrap the eyepiece in wool and keep spare batteries in an inner pocket.\n"}
+{"key": "frost", "kind": "diary", "topics": ["Star Club"], "text": "# First frost\n\nAt Star Club we wrapped the eyepiece in a scarf. Grass crunched on the way home and the car window had to be scraped.\n"}
+{"key": "redlight", "kind": "memo", "topics": [], "text": "# Red light\n\nA red light blinked behind the shed. Nobody knew whose it was.\n"}
+{"key": "signal", "kind": "memo", "topics": [], "text": "# Traffic signal\n\nThe red light at the crossing on Mill Road stayed on for ten minutes. I reported the number on the pole to the town.\n"}
+{"key": "bread", "kind": "recipe", "topics": ["Kitchen"], "text": "# Overnight loaf\n\nMix flour, water, salt and a pinch of yeast. Leave the dough in the fridge until morning, then bake it in a covered pot.\n"}
+{"key": "starter", "kind": "recipe", "topics": ["Kitchen"], "text": "# Keeping a sourdough starter\n\nFeed it equal weights of flour and water. If it smells of acetone it is hungry, not dead.\n"}
+{"key": "pump", "kind": "guide", "topics": ["House"], "text": "# Cellar pump\n\nWhen the float switch sticks, water rises to the second step. Lift the switch by hand, then clean the intake screen.\n"}
+{"key": "boiler", "kind": "guide", "topics": ["House"], "text": "# Bleeding the radiators\n\nTurn the heating off first. Open each valve a quarter turn until the hissing stops and water comes out.\n"}
+{"key": "lease", "kind": "memo", "topics": ["House"], "text": "# Why we left the flat\n\nThe landlord would not fix the damp, and the rent was going up again. We gave notice in March.\n"}
+{"key": "hiring", "kind": "memo", "topics": ["Choir"], "text": "# Choosing a conductor\n\nWe picked Orla over two more experienced candidates because the altos understood her beat at once. Review the choice after the winter concert.\n"}
+{"key": "concert", "kind": "memo", "topics": ["Choir"], "text": "# Cancelling the spring concert\n\nToo few tickets were sold to cover the hall. We refunded everybody and kept the programme for autumn.\n"}
+{"key": "warmup", "kind": "guide", "topics": ["Choir"], "text": "# Warm-up routine\n\nHum on one note, slide up a fifth, then sing five-note scales. Stop if anyone strains.\n"}
+{"key": "marathon", "kind": "diary", "topics": ["Running"], "text": "# Half marathon\n\nMy left knee ached from the fifteenth kilometre. I walked the last hill and still finished before the sweep bus.\n"}
+{"key": "shoes", "kind": "memo", "topics": ["Running"], "text": "# Which shoes to buy next\n\nThe narrow pair gave me blisters. The wide ones wore out after six hundred kilometres but never hurt.\n"}
+{"key": "tomato", "kind": "guide", "topics": ["Garden"], "text": "# Tomatoes on the balcony\n\nWater in the morning at the root. Yellow lower leaves mean too much water, not too little.\n"}
+{"key": "slugs", "kind": "memo", "topics": ["Garden"], "text": "# Slugs\n\nBeer traps drew more of them. Copper tape around the pots worked.\n"}
+{"key": "bees", "kind": "diary", "topics": ["Garden"], "text": "# The swarm\n\nA cloud of bees settled on the pear tree. A keeper from the next village shook them into a box at dusk.\n"}
+{"key": "backup", "kind": "guide", "topics": ["Computers"], "text": "# Restoring the laptop\n\nBoot from the installer, choose the external disk, and pick the newest snapshot from before the crash. Photos come back last.\n"}
+{"key": "password", "kind": "memo", "topics": ["Computers"], "text": "# Locked out of the router\n\nHolding the pin for fifteen seconds wiped the settings. The default login is printed on the bottom.\n"}
+{"key": "ferry", "kind": "diary", "topics": ["Travel"], "text": "# Night ferry\n\nThe sea was rough and nobody slept. We shared oranges with a lorry driver until the harbour lights appeared.\n"}
+{"key": "visa", "kind": "guide", "topics": ["Travel"], "text": "# Papers for the border\n\nBring two photographs, the return ticket and proof of a place to stay. The office closes at noon.\n"}
+{"key": "kansoku", "kind": "guide", "topics": ["星の会"], "text": "# 観測会の手引き\n\n## 明かり\n\n暗闇に慣れた目を守るため、懐中電灯には赤いセロハンを貼る。白い光を見ると最初からやり直しになる。\n\n## 集合\n\n日没の三十分前に北門に集まる。\n"}
+{"key": "hatsuyuki", "kind": "diary", "topics": ["星の会"], "text": "# 初雪の日\n\n朝起きると屋根が白かった。長靴を出し、玄関の前だけ雪をどけた。\n"}
+{"key": "miso", "kind": "recipe", "topics": ["台所"], "text": "# 味噌の仕込み\n\n大豆を一晩水に浸し、指でつぶれるまで煮る。塩と麹を混ぜて樽に詰め、半年寝かせる。\n"}
+{"key": "dashi", "kind": "recipe", "topics": ["台所"], "text": "# 出汁のとり方\n\n昆布は水から入れ、沸く前に引き上げる。鰹節は火を止めてから加える。\n"}
+{"key": "amamori", "kind": "memo", "topics": ["家"], "text": "# 雨漏りの原因\n\n二階の天井の染みは、瓦のずれではなく雨樋の詰まりだった。落ち葉を取り除いたら止まった。\n"}
+{"key": "hikkoshi", "kind": "memo", "topics": ["家"], "text": "# 引っ越し業者の比較\n\n三社に見積もりを頼んだ。いちばん安い会社は平日しか空いていなかったので、二番目に安い会社に決めた。\n"}
+{"key": "koshou", "kind": "guide", "topics": ["家"], "text": "# 洗濯機が止まったとき\n\n排水の糸くずフィルターを掃除する。それでも動かなければ、電源を抜いて五分待つ。\n"}
+{"key": "kaigi", "kind": "memo", "topics": ["町内会"], "text": "# 夏祭りを延期した理由\n\n台風が近づき、屋台の設営が危険だと判断した。翌週の土曜に開くことにした。\n"}
+{"key": "kouban", "kind": "memo", "topics": ["町内会"], "text": "# ごみ当番の見直し\n\n高齢の世帯が増えたため、当番を週ごとから月ごとに変えた。\n"}
+{"key": "piano", "kind": "diary", "topics": ["音楽"], "text": "# 発表会\n\n緊張で出だしを間違えたが、二曲目は落ち着いて弾けた。先生は最後の和音をほめてくれた。\n"}
+{"key": "choritsu", "kind": "memo", "topics": ["音楽"], "text": "# 調律を頼む時期\n\n梅雨が明けてから頼む。湿気の多い時期に合わせても、すぐに狂う。\n"}
+{"key": "neko", "kind": "diary", "topics": ["猫"], "text": "# 猫が帰ってきた\n\n三日ぶりに物置の下から出てきた。痩せていたが、けがはなかった。\n"}
+{"key": "byouin", "kind": "memo", "topics": ["猫"], "text": "# 動物病院の覚え書き\n\n腎臓の数値が高い。療法食に切り替え、三か月後にもう一度血液を調べる。\n"}
+{"key": "hon", "kind": "memo", "topics": ["本"], "text": "# 読み終えた本の手放し方\n\n図書館は寄贈を受け付けていない。駅前の古書店は十冊以上で引き取りに来る。\n"}
+{"key": "tozan", "kind": "diary", "topics": ["山"], "text": "# 引き返した登山\n\n山頂まであと一時間だったが、雷の音が聞こえたので下りた。麓に着くころには土砂降りだった。\n"}

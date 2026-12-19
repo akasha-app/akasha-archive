@@ -40,6 +40,8 @@ invented examples only.
 | `docs/` | concept, design questions, ADRs, specs and the release procedure |
 | `src/` | the library and the `akasha-archive` command |
 | `tests/` | behaviour tests for the library and the command |
+| `evaluation/`, `examples/` | the invented collection and the runner that judge retrieval |
+| `notices/` | licences of the inference runtime the command links |
 | `skills/` | the agent skill, carried by the plugin and written by `install skills` |
 | `.claude-plugin/` | the marketplace Claude Code and Codex read, whose one plugin is this repository |
 | `scripts/` | packaging, signing and version stamping used by `just` and the release |
@@ -75,8 +77,8 @@ Scoped Commits:
 | `adr` | `docs/adr/` |
 | `spec` | `docs/spec/` |
 | `docs` | README, concept, design questions and writing conventions |
-| `archive` | `src/`, `tests/` |
+| `archive` | `src/`, `tests/`, `evaluation/`, `examples/` |
 | `skills` | `skills/`, `.claude-plugin/` |
 | `build` | `Cargo.toml`, `flake.nix`, `justfile`, toolchain |
 | `ci` | `.github/workflows/ci.yml` |
-| `release` | `.github/workflows/release.yml`, `scripts/`, `docs/release.md` |
+| `release` | `.github/workflows/release.yml`, `scripts/`, `notices/`, `docs/release.md` |

@@ -1,0 +1,329 @@
+[
+ {
+  "task": "verbatim",
+  "half": "tune",
+  "query": "dim red lamp",
+  "wanted": [
+   "guide"
+  ]
+ },
+ {
+  "task": "verbatim",
+  "half": "tune",
+  "query": "float switch sticks",
+  "wanted": [
+   "pump"
+  ]
+ },
+ {
+  "task": "verbatim",
+  "half": "tune",
+  "query": "雨樋の詰まり",
+  "wanted": [
+   "amamori"
+  ]
+ },
+ {
+  "task": "verbatim",
+  "half": "tune",
+  "query": "traffic signal",
+  "wanted": [
+   "signal"
+  ]
+ },
+ {
+  "task": "verbatim",
+  "half": "check",
+  "query": "red light at the crossing",
+  "wanted": [
+   "signal"
+  ]
+ },
+ {
+  "task": "verbatim",
+  "half": "check",
+  "query": "copper tape",
+  "wanted": [
+   "slugs"
+  ]
+ },
+ {
+  "task": "verbatim",
+  "half": "check",
+  "query": "赤いセロハン",
+  "wanted": [
+   "kansoku"
+  ]
+ },
+ {
+  "task": "verbatim",
+  "half": "check",
+  "query": "療法食",
+  "wanted": [
+   "byouin"
+  ]
+ },
+ {
+  "task": "verbatim",
+  "half": "check",
+  "query": "the external disk",
+  "wanted": [
+   "backup"
+  ]
+ },
+ {
+  "task": "meaning",
+  "half": "tune",
+  "query": "how do I preserve my night vision?",
+  "wanted": [
+   "guide"
+  ]
+ },
+ {
+  "task": "meaning",
+  "half": "tune",
+  "query": "stop the basement from flooding",
+  "wanted": [
+   "pump"
+  ]
+ },
+ {
+  "task": "meaning",
+  "half": "tune",
+  "query": "why did we move out of the apartment",
+  "wanted": [
+   "lease"
+  ]
+ },
+ {
+  "task": "meaning",
+  "half": "tune",
+  "query": "getting my files back after the computer broke",
+  "wanted": [
+   "backup"
+  ]
+ },
+ {
+  "task": "meaning",
+  "half": "tune",
+  "query": "天気が悪くなって途中で下山した日",
+  "wanted": [
+   "tozan"
+  ]
+ },
+ {
+  "task": "meaning",
+  "half": "tune",
+  "query": "イベントの日程を変えた経緯",
+  "wanted": [
+   "kaigi"
+  ]
+ },
+ {
+  "task": "meaning",
+  "half": "check",
+  "query": "the event that lost money before it happened",
+  "wanted": [
+   "concert"
+  ]
+ },
+ {
+  "task": "meaning",
+  "half": "check",
+  "query": "pain in my leg during a race",
+  "wanted": [
+   "marathon"
+  ]
+ },
+ {
+  "task": "meaning",
+  "half": "check",
+  "query": "pests eating my plants",
+  "wanted": [
+   "slugs"
+  ]
+ },
+ {
+  "task": "meaning",
+  "half": "check",
+  "query": "a stormy crossing at sea",
+  "wanted": [
+   "ferry"
+  ]
+ },
+ {
+  "task": "meaning",
+  "half": "check",
+  "query": "documents needed to enter the country",
+  "wanted": [
+   "visa"
+  ]
+ },
+ {
+  "task": "meaning",
+  "half": "check",
+  "query": "ペットの健康診断の結果",
+  "wanted": [
+   "byouin"
+  ]
+ },
+ {
+  "task": "meaning",
+  "half": "check",
+  "query": "家電が動かなくなったときの対処",
+  "wanted": [
+   "koshou"
+  ]
+ },
+ {
+  "task": "meaning",
+  "half": "check",
+  "query": "要らなくなった書籍を処分する",
+  "wanted": [
+   "hon"
+  ]
+ },
+ {
+  "task": "meaning",
+  "half": "check",
+  "query": "舞台で失敗した話",
+  "wanted": [
+   "piano"
+  ]
+ },
+ {
+  "task": "meaning",
+  "half": "check",
+  "query": "行方不明だったペットが見つかった",
+  "wanted": [
+   "neko"
+  ]
+ },
+ {
+  "task": "crosslingual",
+  "half": "tune",
+  "query": "暗い場所で目を慣らしておく方法",
+  "wanted": [
+   "guide",
+   "kansoku"
+  ]
+ },
+ {
+  "task": "crosslingual",
+  "half": "tune",
+  "query": "fermenting soybeans at home",
+  "wanted": [
+   "miso"
+  ]
+ },
+ {
+  "task": "crosslingual",
+  "half": "tune",
+  "query": "地下室に水がたまったとき",
+  "wanted": [
+   "pump"
+  ]
+ },
+ {
+  "task": "crosslingual",
+  "half": "check",
+  "query": "パン生地を冷蔵庫で寝かせる",
+  "wanted": [
+   "bread"
+  ]
+ },
+ {
+  "task": "crosslingual",
+  "half": "check",
+  "query": "指揮者を選んだ理由",
+  "wanted": [
+   "hiring"
+  ]
+ },
+ {
+  "task": "crosslingual",
+  "half": "check",
+  "query": "ベランダで野菜を育てる",
+  "wanted": [
+   "tomato"
+  ]
+ },
+ {
+  "task": "crosslingual",
+  "half": "check",
+  "query": "turning back on a mountain because of thunder",
+  "wanted": [
+   "tozan"
+  ]
+ },
+ {
+  "task": "crosslingual",
+  "half": "check",
+  "query": "comparing quotes from moving companies",
+  "wanted": [
+   "hikkoshi"
+  ]
+ },
+ {
+  "task": "crosslingual",
+  "half": "check",
+  "query": "when should the piano be tuned",
+  "wanted": [
+   "choritsu"
+  ]
+ },
+ {
+  "task": "nothing",
+  "half": "tune",
+  "query": "quarterly tax return",
+  "wanted": []
+ },
+ {
+  "task": "nothing",
+  "half": "tune",
+  "query": "恐竜の化石",
+  "wanted": []
+ },
+ {
+  "task": "nothing",
+  "half": "tune",
+  "query": "zzzz qqqq",
+  "wanted": []
+ },
+ {
+  "task": "nothing",
+  "half": "tune",
+  "query": "database migration rollback",
+  "wanted": []
+ },
+ {
+  "task": "nothing",
+  "half": "check",
+  "query": "stock market crash",
+  "wanted": []
+ },
+ {
+  "task": "nothing",
+  "half": "check",
+  "query": "ロケットの打ち上げ",
+  "wanted": []
+ },
+ {
+  "task": "nothing",
+  "half": "check",
+  "query": "chess opening theory",
+  "wanted": []
+ },
+ {
+  "task": "nothing",
+  "half": "check",
+  "query": "裁判の判決",
+  "wanted": []
+ },
+ {
+  "task": "nothing",
+  "half": "check",
+  "query": "wedding dress fitting",
+  "wanted": []
+ }
+]

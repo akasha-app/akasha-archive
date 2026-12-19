@@ -92,9 +92,7 @@ folder. Every later suggestion is a candidate. It never moves a file.
 
 ## How should we evaluate retrieval?
 
-**Open.** Model choice and how to rank semantic matches. The decision
-below settles section boundaries and how Japanese text is split into
-searchable words for text search. Japanese has no spaces between
+Japanese has no spaces between
 words, so even search without a model depends on that choice. Character
 n-grams need no dictionary but grow the index. A morphological analyzer
 needs a dictionary and can miss names it does not know. Normalizing
@@ -119,20 +117,22 @@ each task:
 
 Measure where the first marked passage appears, lookup latency, index
 size and rebuild cost. Before running, write down how large a gain
-would justify hybrid search or a given model. These are evaluation
-questions, not measured results. No model or ranking method has been
-selected.
+would justify hybrid search or a given model.
 
 **Decision.** Index NFKC-normalized text as overlapping three-character
 sequences, so any verbatim query of three or more characters matches
 without a dictionary, in Japanese and inside Latin words alike. A
 shorter query scans the normalized text directly. A section is the
-text under one Markdown heading, named by its heading path. The first
-release ships text search only and reports semantic search as
-unavailable. Run the evaluation above before
-adding embeddings. Start it with the multilingual E5 model Cortex
-already installs, and merge text and semantic rankings by reciprocal
-rank fusion.
+text under one Markdown heading, named by its heading path.
+
+**Decision.** Use the small multilingual E5 model Cortex already installs
+([decision](../adr/20261220-embed-passages-with-the-small-multilingual-e5-model.md))
+and merge text and semantic rankings by reciprocal rank fusion. The
+[evaluation](../../evaluation/README.md) holds the tasks, what decided and
+the results. The model gives every text of one language a common
+direction, so unrelated passages look alike and translations apart;
+Archive subtracts it before comparing, and only then does a least likeness
+separate an answer from noise.
 
 ## What should the command's requests look like?
 
@@ -164,8 +164,8 @@ synchronization. A folder copy can preserve
 the current collection but cannot recover overwritten versions.
 
 **Decision.** The first version has every operation in the
-[calling spec](../spec/callers.md), with text search only. Generated
-`Browse/` pages, embeddings and proposed moves come later, with the rest
+[calling spec](../spec/callers.md). Generated `Browse/` pages and proposed
+moves come later, with the rest
 of what is [not implemented yet](not-implemented.md); until then a reader
 browses folders and moves files with Move.
 

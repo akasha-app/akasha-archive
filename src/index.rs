@@ -1,3 +1,4 @@
+use crate::embedder::is_japanese;
 use crate::error::Result;
 use crate::paths::create_private_dir;
 use crate::text::{self, normalize};
@@ -25,11 +26,47 @@ pub(crate) struct Link {
     pub target: Option<String>,
 }
 
+pub(crate) struct Passage {
+    pub heading: Vec<String>,
+    pub text: String,
+}
+
+/// The vector of one passage.
+pub(crate) struct Embedded {
+    pub passage: i64,
+    pub doc: String,
+    pub japanese: bool,
+    pub vector: Vec<f32>,
+}
+
+pub(crate) struct Pending {
+    pub key: String,
+    pub input: String,
+}
+
+/// Sets the sentences a comparison needs apart from the passages, whose
+/// vectors go when no document holds them any more.
+const ORDINARY_KEY: &str = "ordinary-";
+
+impl Pending {
+    pub fn ordinary(sentence: &str) -> Self {
+        Self {
+            key: format!("{ORDINARY_KEY}{}", text::sha256_hex(sentence.as_bytes())),
+            input: sentence.to_string(),
+        }
+    }
+}
+
+fn floats(bytes: &[u8]) -> Vec<f32> {
+    let chunks = bytes.as_chunks::<4>().0;
+    chunks.iter().map(|b| f32::from_le_bytes(*b)).collect()
+}
+
 pub(crate) struct Index {
     db: Connection,
 }
 
-const LAYOUT: i64 = 1;
+const LAYOUT: i64 = 2;
 
 const DOC_COLUMNS: &str = "id, path, version, title, front, body";
 
@@ -54,6 +91,20 @@ fn hit_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Hit> {
     })
 }
 
+/// What the model reads before a passage, which alone can leave out what
+/// it is about.
+fn context(title: &str, heading: &[String]) -> String {
+    let mut path: Vec<&str> = heading.iter().map(String::as_str).collect();
+    if path.first() != Some(&title) {
+        path.insert(0, title);
+    }
+    path.join(" > ")
+}
+
+fn embedding_input(context: &str, text: &str) -> String {
+    format!("{context}\n{}", text.trim())
+}
+
 fn stem(link_path: &str) -> &str {
     link_path.rsplit('/').next().unwrap_or(link_path)
 }
@@ -74,6 +125,7 @@ impl Index {
                 "BEGIN IMMEDIATE;
                  DROP TABLE IF EXISTS docs; DROP TABLE IF EXISTS sections;
                  DROP TABLE IF EXISTS links; DROP TABLE IF EXISTS state;
+                 DROP TABLE IF EXISTS passages;
                  PRAGMA user_version = {LAYOUT};
                  COMMIT;"
             ))?;
@@ -94,6 +146,14 @@ impl Index {
              CREATE INDEX IF NOT EXISTS links_src ON links (src);
              CREATE INDEX IF NOT EXISTS links_target ON links (target);
              CREATE INDEX IF NOT EXISTS links_name ON links (name);
+             CREATE TABLE IF NOT EXISTS passages (
+                 id INTEGER PRIMARY KEY AUTOINCREMENT, doc TEXT NOT NULL, heading TEXT NOT NULL,
+                 text TEXT NOT NULL, context TEXT NOT NULL,
+                 japanese INTEGER NOT NULL, key TEXT NOT NULL);
+             CREATE INDEX IF NOT EXISTS passages_doc ON passages (doc);
+             CREATE INDEX IF NOT EXISTS passages_key ON passages (key);
+             CREATE TABLE IF NOT EXISTS vectors (
+                 key TEXT PRIMARY KEY, model TEXT NOT NULL, vector BLOB NOT NULL);
              CREATE TABLE IF NOT EXISTS ambiguous (path TEXT PRIMARY KEY, id TEXT NOT NULL);
              CREATE TABLE IF NOT EXISTS removed (id TEXT PRIMARY KEY, path TEXT NOT NULL);
              CREATE TABLE IF NOT EXISTS state (key TEXT PRIMARY KEY, value TEXT NOT NULL);",
@@ -156,6 +216,22 @@ impl Index {
                     section.text
                 ],
             )?;
+            for passage in text::passages(&section.prose()) {
+                let context = context(&title, &section.heading);
+                let input = embedding_input(&context, &passage);
+                tx.execute(
+                    "INSERT INTO passages (doc, heading, text, context, japanese, key)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                    params![
+                        id,
+                        serde_json::to_string(&section.heading).unwrap_or_default(),
+                        passage,
+                        context,
+                        is_japanese(&input),
+                        text::sha256_hex(input.as_bytes())
+                    ],
+                )?;
+            }
         }
         let dir = Path::new(path).parent().unwrap_or(Path::new(""));
         for raw in text::links(parsed.body) {
@@ -180,6 +256,7 @@ impl Index {
         db.execute("DELETE FROM docs WHERE id = ?1", [id])?;
         db.execute("DELETE FROM sections WHERE doc = ?1", [id])?;
         db.execute("DELETE FROM links WHERE src = ?1", [id])?;
+        db.execute("DELETE FROM passages WHERE doc = ?1", [id])?;
         Ok(())
     }
 
@@ -274,6 +351,111 @@ impl Index {
             }
         }
         Ok(hits)
+    }
+
+    /// How many passages the model has yet to read.
+    pub fn pending(&self, model: &str) -> Result<usize> {
+        let count: i64 = self.db.query_row(
+            "SELECT count(DISTINCT key) FROM passages
+             WHERE key NOT IN (SELECT key FROM vectors WHERE model = ?1)",
+            [model],
+            |row| row.get(0),
+        )?;
+        Ok(count as usize)
+    }
+
+    pub fn next_pending(
+        &self,
+        model: &str,
+        doc: Option<&str>,
+        limit: usize,
+    ) -> Result<Vec<Pending>> {
+        let mut statement = self.db.prepare_cached(
+            "SELECT key, context, text FROM passages
+             WHERE key NOT IN (SELECT key FROM vectors WHERE model = ?1)
+               AND (?2 IS NULL OR doc = ?2)
+             GROUP BY key ORDER BY min(id) LIMIT ?3",
+        )?;
+        let rows = statement.query_map(params![model, doc, limit as i64], |row| {
+            let (context, text): (String, String) = (row.get(1)?, row.get(2)?);
+            Ok(Pending {
+                key: row.get(0)?,
+                input: embedding_input(&context, &text),
+            })
+        })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    pub fn keep_vectors(
+        &self,
+        model: &str,
+        passages: &[Pending],
+        vectors: &[Vec<f32>],
+    ) -> Result<()> {
+        let tx = self.db.unchecked_transaction()?;
+        for (passage, vector) in passages.iter().zip(vectors) {
+            let bytes: Vec<u8> = vector.iter().flat_map(|x| x.to_le_bytes()).collect();
+            tx.execute(
+                "INSERT OR REPLACE INTO vectors (key, model, vector) VALUES (?1, ?2, ?3)",
+                params![passage.key, model, bytes],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn forget_unused_vectors(&self) -> Result<()> {
+        self.db.execute(
+            "DELETE FROM vectors WHERE key NOT IN (SELECT key FROM passages)
+             AND key NOT GLOB ?1 || '*'",
+            [ORDINARY_KEY],
+        )?;
+        Ok(())
+    }
+
+    pub fn vector(&self, model: &str, key: &str) -> Result<Option<Vec<f32>>> {
+        Ok(self
+            .db
+            .query_row(
+                "SELECT vector FROM vectors WHERE key = ?1 AND model = ?2",
+                [key, model],
+                |row| Ok(floats(row.get_ref(0)?.as_blob()?)),
+            )
+            .optional()?)
+    }
+
+    pub fn vectors(&self, model: &str) -> Result<Vec<Embedded>> {
+        let mut statement = self.db.prepare_cached(
+            "SELECT passages.id, passages.doc, vectors.vector, passages.japanese FROM passages
+             JOIN vectors ON vectors.key = passages.key WHERE vectors.model = ?1
+             ORDER BY passages.id",
+        )?;
+        let rows = statement.query_map([model], |row| {
+            Ok(Embedded {
+                passage: row.get(0)?,
+                doc: row.get(1)?,
+                japanese: row.get(3)?,
+                vector: floats(row.get_ref(2)?.as_blob()?),
+            })
+        })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// None when another process changed the document since its vectors were
+    /// read. An id is never used again for other text.
+    pub fn passage(&self, id: i64) -> Result<Option<Passage>> {
+        let found = self.db.query_row(
+            "SELECT heading, text FROM passages WHERE id = ?1",
+            [id],
+            |row| {
+                let heading: String = row.get(0)?;
+                Ok(Passage {
+                    heading: serde_json::from_str(&heading).unwrap_or_default(),
+                    text: row.get(1)?,
+                })
+            },
+        );
+        Ok(found.optional()?)
     }
 
     pub fn links_from(&self, id: &str) -> Result<Vec<Link>> {

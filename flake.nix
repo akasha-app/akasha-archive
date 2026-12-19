@@ -39,6 +39,21 @@
         "aarch64-darwin"
       ];
       forAllSystems = f: nixpkgs.lib.genAttrs systems (system: f system);
+      # The static build of ONNX Runtime that ort-sys would download itself,
+      # with its notices.
+      runtimeFor =
+        pkgs:
+        let
+          sources = builtins.fromJSON (builtins.readFile ./scripts/runtime.json);
+          fetch = key: pkgs.fetchurl sources.${key};
+          archive = fetch pkgs.stdenv.hostPlatform.rust.rustcTarget;
+        in
+        pkgs.runCommand "onnxruntime-static-1.31.0" { nativeBuildInputs = [ pkgs.xz ]; } ''
+          mkdir -p "$out"
+          xz -dc --format=raw --lzma2=dict=64MiB ${archive} | tar -xf - -C "$out" libonnxruntime.a
+          cp ${fetch "LICENSE"} "$out/LICENSE"
+          cp ${fetch "ThirdPartyNotices.txt"} "$out/ThirdPartyNotices.txt"
+        '';
       pkgsFor =
         system:
         import nixpkgs {
@@ -69,10 +84,15 @@
                 ./Cargo.lock
                 ./src
                 ./tests
+                ./examples
+                ./evaluation
                 ./skills
+                ./notices
               ];
             };
-            cargoExtraArgs = "--locked --bin akasha-archive";
+            cargoExtraArgs = "--locked --bin akasha-archive --features local-search";
+            ORT_LIB_PATH = runtimeFor pkgs;
+            ORT_PREFER_DYNAMIC_LINK = "0";
             strictDeps = true;
             buildInputs = lib.optionals pkgs.stdenv.hostPlatform.isDarwin [ pkgs.libiconv ];
             # The tests run in CI and with `just test`.
@@ -83,6 +103,10 @@
               build
               // {
                 cargoArtifacts = craneLib.buildDepsOnly build;
+                postInstall = ''
+                  mkdir -p "$out/share/akasha-archive/onnxruntime"
+                  cp notices/* "$ORT_LIB_PATH"/{LICENSE,ThirdPartyNotices.txt} "$out/share/akasha-archive/onnxruntime/"
+                '';
                 meta.mainProgram = "akasha-archive";
               }
             )
@@ -102,6 +126,8 @@
         in
         {
           default = pkgs.mkShell {
+            ORT_LIB_PATH = runtimeFor pkgs;
+            ORT_PREFER_DYNAMIC_LINK = "0";
             packages = [
               rust
               pkgs.just

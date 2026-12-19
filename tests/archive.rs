@@ -4,6 +4,7 @@ mod archive {
     mod classification;
     mod discovery;
     mod filing;
+    mod meaning;
     mod merging;
     mod moves;
     #[cfg(unix)]

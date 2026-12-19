@@ -9,13 +9,14 @@ in [calling Archive](callers.md).
 ```sh
 akasha-archive <operation> < requests.json
 akasha-archive install skills <dir>
+akasha-archive install model
 akasha-archive --version
 ```
 
 The operation is one of `save`, `read`, `revise`, `search`, `similar`,
 `related`, `classify`, `suggest`, `decide`, `move`, `remove`, `merge`,
-`split`, `trash`, `restore`, `purge`, `vocabulary`, `refresh` and
-`status`. Stdin holds JSON objects, one after another;
+`split`, `trash`, `restore`, `purge`, `vocabulary`, `refresh`, `embed`
+and `status`. Stdin holds JSON objects, one after another;
 whitespace or newlines separate them. Empty stdin counts as one empty
 object. Each object gets one response on its own line of stdout. The
 exit status is zero only when every request succeeded and the stream
@@ -25,6 +26,11 @@ parsed.
 reading stdin and answers `{"installed": ["akasha-archive"]}`. It leaves
 an identical file alone, with the same answer, and refuses with
 `skill_conflict`, without writing, when the file there differs.
+
+`install model` downloads the embedding model into the data directory and
+answers with its name in `installed`. When it is already there, it checks
+the files instead. It fails with `install_error` when the files are not the
+expected ones, and with `semantic_unavailable` in a build without embeddings.
 
 `--version` prints the command's name and version.
 
@@ -72,6 +78,7 @@ relative to the archive directory.
 | `purge` | `references` | `purged` |
 | `vocabulary` | `prefix` | `topics` (`name`, `aliases`), `tags` (`name`) |
 | `refresh` | nothing | `changed`, `moved`, `added`, `removed`, `unreadable`, `ambiguous`, `last_scan` |
+| `embed` | optional `limit` | `embedded` and `remaining`, both in passages |
 | `status` | nothing | `archive_dir`, `index_dir`, `documents`, `last_scan`, `coverage`, `retry_period_days` |
 
 A `destination` ending in `/` names a folder. Save then names the file
@@ -95,10 +102,13 @@ was in the archive; `trashed_at` is null when Archive does not know.
 
 A `heading` is the list of headings leading to a section, as a passage
 returns it. A `reference` beside a `quote` names the document quoted, so
-that it is left out of the results. A `mode` of `semantic` restricts a
-lookup to semantic search, which always fails with
-`semantic_unavailable` because Archive has no embeddings. `limit`
-defaults to 10.
+that it is left out of the results. A `mode` of `text` or `semantic`
+restricts a lookup to that kind of match; without it both contribute. A
+`mode` of `semantic` fails with `semantic_unavailable` when the model
+cannot be used. `limit` defaults to 10, and to everything in `embed`.
+
+In `similar` a `score` says how much wording the two share, from 0 to 1. It
+is 0 when only the meaning matched.
 
 The proposal kept for a passage that no longer fits the document holds
 the `passage` object as JSON in its `text`.
@@ -107,9 +117,11 @@ the `passage` object as JSON in its `text`.
 `topic`, `tag` and `explicit_only`. A result has `reference`,
 `relative_path`, `title`, `changed`, `passages` (each a `heading` path
 and an `excerpt`), `more_passages` and `reasons` (each with a `source`
-of `text`, or `filter` when the request had no query). `sources` gives
-`text` as `available` and `semantic` as `unavailable`. `cursor` is an
-opaque string to pass back, or null when nothing more exists.
+of `text` or `semantic`, or `filter` when the request had no query).
+`sources` gives `text` as `available` and `semantic` as `available`,
+`partial` when passages wait to be embedded, or `unavailable`. The
+`coverage` in `status` says `complete` instead of `available`. `cursor` is
+an opaque string to pass back, or null when nothing more exists.
 
 `classification` holds `date` and `kind`, each null or `value` with one
 `source`, and `topics` and `tags`, each a list of `value` with
@@ -155,12 +167,12 @@ message is for people and never contains document text.
 | `key_reused` | The request key was used with different input |
 | `passage_missing` | The passage does not occur in the version read |
 | `passage_not_unique` | The passage occurs more than once in the version read |
-| `semantic_unavailable` | A lookup restricted to semantic search cannot run |
+| `semantic_unavailable` | The embedding model is not installed or cannot be used |
 | `invalid_destination` | The destination leaves the archive, passes through a link, is hidden, is not a `.md` file or, for a move or a restore, is taken |
 | `malformed_request` | The request, its operation or the stream is not valid |
 | `invalid_configuration` | The environment or the rules file is not valid |
 | `skill_conflict` | The skill to install is already there with other content |
-| `install_error` | The skill could not be read or written |
+| `install_error` | The skill or the model could not be read, downloaded or written, or the model's files are not the expected ones |
 | `storage_error`, `io_error` | Archive's own storage or the file system failed |
 
 ## Rules file

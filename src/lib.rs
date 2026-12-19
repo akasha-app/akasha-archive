@@ -1,7 +1,10 @@
 mod archive;
+mod embedder;
 mod error;
 mod index;
 mod journal;
+#[cfg(feature = "local-search")]
+mod local_model;
 mod paths;
 mod rules;
 mod store;
@@ -10,5 +13,8 @@ mod time;
 mod trash;
 
 pub use archive::*;
+pub use embedder::*;
 pub use error::*;
+#[cfg(feature = "local-search")]
+pub use local_model::*;
 pub use paths::*;

@@ -38,6 +38,10 @@ EOF
 
 - `search` with `query` and optional `filters` (`folder`, `date_from`,
   `date_to`, `kind`, `topic`, `tag`, `explicit_only`), `limit`, `cursor`.
+- With the embedding model installed, `search` and `similar` also match
+  meaning; `reasons` says which of `text` and `semantic` found a result. A
+  semantic match is a candidate: read the passage before you rely on it.
+  `"mode": "text"` asks for wording alone.
 - `similar` with a `reference` (optionally a `heading` path) or a `quote`.
 - `related` with a `reference`: links, backlinks, shared topics and tags,
   suggested and confirmed relations.
@@ -101,4 +105,8 @@ Archive does not rewrite links. Offer to revise the documents in
 ## Housekeeping
 
 `refresh` picks up edits made outside Archive. `status` reports where the
-archive and its index live.
+archive and its index live. When `sources` gives `semantic` as `partial`,
+`embed` finishes the rest; it can take minutes, so run it in the
+background. When it is `unavailable`, searching by meaning needs
+`akasha-archive install model`, a download: offer it, and run it only when
+the user agrees.

@@ -1,5 +1,6 @@
+use crate::embedder::{Common, Embedder, ORDINARY, center, fuse, is_japanese, likeness};
 use crate::error::{ArchiveError, Result};
-use crate::index::{Doc, Hit, Index};
+use crate::index::{Doc, Embedded, Hit, Index, Passage, Pending};
 use crate::paths::{Paths, create_private_dir, own_private_dir};
 use crate::rules::{Classification, Rules, Vocabulary};
 use crate::store::{Mark, PROPOSAL_PREFIX, PairState, RETRY_PERIOD_DAYS, Receipt, Store};
@@ -14,6 +15,11 @@ const DEFAULT_LIMIT: usize = 10;
 const PASSAGES_PER_RESULT: usize = 3;
 const SIMILARITY_THRESHOLD: f64 = 0.1;
 
+/// The most passages a lookup embeds before it answers. More than that wait
+/// for `embed`, so that no lookup takes minutes.
+const CATCH_UP: usize = 64;
+const EMBEDDED_AT_ONCE: usize = 192;
+
 /// Begins the request keys Archive makes for the steps of one request.
 const OWN_KEY: char = '\u{1f}';
 
@@ -23,6 +29,36 @@ pub struct Archive {
     index: Index,
     rules: Rules,
     trash: Trash,
+    embedder: Option<Box<dyn Embedder>>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Mode {
+    Both,
+    Text,
+    Semantic,
+}
+
+/// What a semantic lookup starts from.
+enum Cue<'a> {
+    Query(&'a str),
+    Quote(&'a str),
+    Document { id: &'a str, heading: &'a [String] },
+}
+
+/// The documents whose text matches, the best first, with their matching
+/// sections.
+#[derive(Default)]
+struct TextMatches {
+    docs: Vec<(String, Vec<Hit>)>,
+    /// No document holds every word of the query.
+    loose: bool,
+}
+
+/// A document and its passage closest in meaning.
+struct Near {
+    doc: String,
+    passage: Passage,
 }
 
 /// What a save will write, checked but not written.
@@ -92,14 +128,23 @@ impl Request {
         Ok(value)
     }
 
-    fn limit(&self) -> Result<usize> {
+    fn limit(&self) -> Result<Option<usize>> {
         match self.0.get("limit") {
-            None | Some(Value::Null) => Ok(DEFAULT_LIMIT),
+            None | Some(Value::Null) => Ok(None),
             Some(v) => v
                 .as_u64()
                 .filter(|n| *n > 0)
-                .map(|n| n as usize)
+                .map(|n| Some(n as usize))
                 .ok_or_else(|| ArchiveError::malformed("limit must be a positive integer")),
+        }
+    }
+
+    fn mode(&self) -> Result<Mode> {
+        match self.str("mode")? {
+            None => Ok(Mode::Both),
+            Some("text") => Ok(Mode::Text),
+            Some("semantic") => Ok(Mode::Semantic),
+            Some(_) => Err(ArchiveError::malformed("mode must be text or semantic")),
         }
     }
 
@@ -375,6 +420,15 @@ impl Filters {
 
 impl Archive {
     pub fn open(paths: Paths) -> Result<Self> {
+        #[cfg(feature = "local-search")]
+        let embedder = crate::local_model::LocalModel::installed(&paths)
+            .map(|model| Box::new(model) as Box<dyn Embedder>);
+        #[cfg(not(feature = "local-search"))]
+        let embedder = None;
+        Self::open_with(paths, embedder)
+    }
+
+    pub fn open_with(paths: Paths, embedder: Option<Box<dyn Embedder>>) -> Result<Self> {
         own_private_dir(&paths.metadata_dir())?;
         own_private_dir(&paths.indexes_dir())?;
         own_private_dir(&paths.states_dir())?;
@@ -388,6 +442,7 @@ impl Archive {
             store,
             index,
             rules,
+            embedder,
         };
         if archive.index.last_scan()?.is_none() {
             archive.scan()?;
@@ -436,6 +491,7 @@ impl Archive {
             "related" => self.related(&request),
             "vocabulary" => self.vocabulary(&request),
             "refresh" => self.refresh(),
+            "embed" => self.embed(&request),
             "status" => self.status(),
             _ => Err(ArchiveError::malformed(format!("unknown operation {op}"))),
         }
@@ -1596,6 +1652,7 @@ impl Archive {
             }
             self.store.forget_texts(id)?;
         }
+        self.index.forget_unused_vectors()?;
         Ok(json!({ "purged": references }))
     }
 
@@ -1609,8 +1666,8 @@ impl Archive {
             .unwrap_or(true)
     }
 
-    fn page(&self, request: &Request, results: Vec<Value>) -> Result<Value> {
-        let limit = request.limit()?;
+    fn page(&self, request: &Request, results: Vec<Value>, semantic: &str) -> Result<Value> {
+        let limit = request.limit()?.unwrap_or(DEFAULT_LIMIT);
         let offset = request.cursor()?;
         let more = results.len() > offset + limit;
         let page: Vec<Value> = results.into_iter().skip(offset).take(limit).collect();
@@ -1619,13 +1676,210 @@ impl Archive {
             "results": page,
             "more": more,
             "cursor": more.then(|| (offset + limit).to_string()),
-            "sources": { "text": "available", "semantic": "unavailable" },
+            "sources": { "text": "available", "semantic": semantic },
             "last_scan": last_scan,
         }))
     }
 
+    /// How much of the collection a semantic lookup covers.
+    fn semantic_source(&self) -> Result<&'static str> {
+        Ok(match &self.embedder {
+            None => "unavailable",
+            Some(embedder) if self.index.pending(embedder.model())? > 0 => "partial",
+            Some(_) => "available",
+        })
+    }
+
+    fn embed(&mut self, request: &Request) -> Result<Value> {
+        let limit = request.limit()?.unwrap_or(usize::MAX);
+        let embedded = self.embed_pending(None, limit)?;
+        self.index.forget_unused_vectors()?;
+        let remaining = match &self.embedder {
+            Some(embedder) => self.index.pending(embedder.model())?,
+            None => 0,
+        };
+        Ok(json!({ "embedded": embedded, "remaining": remaining }))
+    }
+
+    /// Kept after each batch, so an interrupted run loses little.
+    fn embed_pending(&mut self, doc: Option<&str>, limit: usize) -> Result<usize> {
+        let embedder = self
+            .embedder
+            .as_mut()
+            .ok_or(ArchiveError::SemanticUnavailable)?;
+        let mut embedded = 0;
+        while embedded < limit {
+            let batch = EMBEDDED_AT_ONCE.min(limit - embedded);
+            let pending = self.index.next_pending(embedder.model(), doc, batch)?;
+            if pending.is_empty() {
+                break;
+            }
+            let inputs: Vec<&str> = pending.iter().map(|p| p.input.as_str()).collect();
+            let vectors = embedder.passages(&inputs)?;
+            if vectors.len() != pending.len() {
+                return Err(ArchiveError::SemanticUnavailable);
+            }
+            self.index
+                .keep_vectors(embedder.model(), &pending, &vectors)?;
+            embedded += pending.len();
+        }
+        Ok(embedded)
+    }
+
+    /// The documents closest in meaning, each once, and how much of the
+    /// collection was covered.
+    fn near(
+        &mut self,
+        cue: &Cue<'_>,
+        accepts: impl Fn(&str) -> bool,
+    ) -> Result<(Vec<Near>, &'static str)> {
+        let pending = match &self.embedder {
+            Some(embedder) => self.index.pending(embedder.model())?,
+            None => return Err(ArchiveError::SemanticUnavailable),
+        };
+        if (1..=CATCH_UP).contains(&pending) {
+            self.embed_pending(None, CATCH_UP)?;
+            self.index.forget_unused_vectors()?;
+        }
+        if let Cue::Document { id, .. } = cue {
+            self.embed_pending(Some(id), usize::MAX)?;
+        }
+        let ordinary = self.ordinary()?;
+        let embedder = self
+            .embedder
+            .as_mut()
+            .ok_or(ArchiveError::SemanticUnavailable)?;
+        let threshold = embedder.threshold();
+        let mut vectors = self.index.vectors(embedder.model())?;
+        let common = Common::of(
+            &ordinary,
+            vectors.iter().map(|v| (v.japanese, v.vector.as_slice())),
+        );
+        for embedded in &mut vectors {
+            common.leave_out(embedded.japanese, &mut embedded.vector);
+        }
+        let wanted = match cue {
+            Cue::Query(query) => {
+                let mut vector = embedder.query(query)?;
+                common.leave_out(is_japanese(query), &mut vector);
+                Some(vector)
+            }
+            Cue::Quote(quote) => {
+                let passages = text::passages(quote);
+                let passages: Vec<&str> = passages.iter().map(String::as_str).collect();
+                let mut parts = embedder.passages(&passages)?;
+                for (passage, vector) in passages.iter().zip(&mut parts) {
+                    common.leave_out(is_japanese(passage), vector);
+                }
+                center(&parts)
+            }
+            Cue::Document { id, heading } => self.center_of(id, heading, &vectors)?,
+        };
+        let mut best: HashMap<&str, (f32, i64)> = HashMap::new();
+        for (wanted, embedded) in wanted
+            .iter()
+            .flat_map(|w| vectors.iter().map(move |v| (w, v)))
+        {
+            let likeness = likeness(wanted, &embedded.vector);
+            let closer = best
+                .get(embedded.doc.as_str())
+                .is_none_or(|(known, _)| likeness > *known);
+            if likeness >= threshold && closer && accepts(&embedded.doc) {
+                best.insert(&embedded.doc, (likeness, embedded.passage));
+            }
+        }
+        let mut best: Vec<(&str, (f32, i64))> = best.into_iter().collect();
+        best.sort_by(|(_, a), (_, b)| b.0.total_cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+        let mut near = Vec::new();
+        for (doc, (_, passage)) in best {
+            if let Some(passage) = self.index.passage(passage)? {
+                near.push(Near {
+                    doc: doc.to_string(),
+                    passage,
+                });
+            }
+        }
+        Ok((near, self.semantic_source()?))
+    }
+
+    /// The vectors of the ordinary sentences, embedded once per model.
+    fn ordinary(&mut self) -> Result<Vec<Vec<f32>>> {
+        let embedder = self
+            .embedder
+            .as_mut()
+            .ok_or(ArchiveError::SemanticUnavailable)?;
+        let sentences = ORDINARY.map(Pending::ordinary);
+        let known = sentences
+            .iter()
+            .filter_map(|s| self.index.vector(embedder.model(), &s.key).transpose())
+            .collect::<Result<Vec<_>>>()?;
+        if known.len() == sentences.len() {
+            return Ok(known);
+        }
+        let vectors = embedder.passages(&ORDINARY)?;
+        if vectors.len() != sentences.len() {
+            return Err(ArchiveError::SemanticUnavailable);
+        }
+        self.index
+            .keep_vectors(embedder.model(), &sentences, &vectors)?;
+        Ok(vectors)
+    }
+
+    fn center_of(
+        &self,
+        id: &str,
+        heading: &[String],
+        vectors: &[Embedded],
+    ) -> Result<Option<Vec<f32>>> {
+        let mut parts = Vec::new();
+        for embedded in vectors.iter().filter(|v| v.doc == id) {
+            let wanted = heading.is_empty()
+                || self
+                    .index
+                    .passage(embedded.passage)?
+                    .is_some_and(|p| p.heading == heading);
+            if wanted {
+                parts.push(embedded.vector.clone());
+            }
+        }
+        Ok(center(&parts))
+    }
+
+    /// Semantic matches when the mode asks for them. An ordinary lookup goes
+    /// on without them when the model cannot be used.
+    fn near_if_wanted(
+        &mut self,
+        mode: Mode,
+        cue: &Cue<'_>,
+        accepts: impl Fn(&str) -> bool,
+    ) -> Result<(Vec<Near>, &'static str)> {
+        if mode == Mode::Text {
+            return Ok((Vec::new(), self.semantic_source()?));
+        }
+        match self.near(cue, accepts) {
+            Err(ArchiveError::SemanticUnavailable) if mode == Mode::Both => {
+                Ok((Vec::new(), "unavailable"))
+            }
+            found => found,
+        }
+    }
+
+    fn near_passage(near: &Near) -> Value {
+        json!({ "heading": near.passage.heading, "excerpt": text::opening(&near.passage.text) })
+    }
+
+    fn reasons(text: bool, semantic: bool) -> Value {
+        let sources = [(text, "text"), (semantic, "semantic")];
+        sources
+            .into_iter()
+            .filter(|(contributed, _)| *contributed)
+            .map(|(_, source)| json!({ "source": source }))
+            .collect()
+    }
+
     fn search(&mut self, request: &Request) -> Result<Value> {
-        if matches!(request.str("mode")?, Some("semantic")) {
+        let mode = request.mode()?;
+        if mode == Mode::Semantic && self.embedder.is_none() {
             return Err(ArchiveError::SemanticUnavailable);
         }
         let filters = Filters::parse(request.0.get("filters"))?;
@@ -1636,8 +1890,11 @@ impl Archive {
                 accepted.insert(doc.id.clone(), doc);
             }
         }
-        let query = request.str("query")?.map(normalize).unwrap_or_default();
-        let phrase = query.split_whitespace().collect::<Vec<_>>().join(" ");
+        let query = request.str("query")?.unwrap_or_default();
+        let phrase = normalize(query)
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
         if phrase.is_empty() {
             let mut docs: Vec<&Doc> = accepted.values().collect();
             docs.sort_by(|a, b| a.path.cmp(&b.path));
@@ -1655,7 +1912,7 @@ impl Archive {
                     })
                 })
                 .collect();
-            return self.page(request, results);
+            return self.page(request, results, self.semantic_source()?);
         }
         let mut words: Vec<String> = phrase
             .split(|c: char| !c.is_alphanumeric())
@@ -1663,6 +1920,60 @@ impl Archive {
             .map(str::to_string)
             .collect();
         words.dedup();
+        let needles: Vec<String> = std::iter::once(phrase.clone())
+            .chain(words.iter().cloned())
+            .collect();
+        let by_text = match mode {
+            Mode::Semantic => TextMatches::default(),
+            Mode::Both | Mode::Text => self.matching_text(&phrase, &words, &accepted)?,
+        };
+        let (near, semantic) =
+            self.near_if_wanted(mode, &Cue::Query(query), |id| accepted.contains_key(id))?;
+        let text: Vec<String> = by_text.docs.iter().map(|(id, _)| id.clone()).collect();
+        let meaning: Vec<String> = near.iter().map(|n| n.doc.clone()).collect();
+        // Sharing a few words with a question says less than answering it.
+        let order = if by_text.loose {
+            fuse(&meaning, &text)
+        } else {
+            fuse(&text, &meaning)
+        };
+        let mut hits: HashMap<String, Vec<Hit>> = by_text.docs.into_iter().collect();
+        let near: HashMap<&str, &Near> = near.iter().map(|n| (n.doc.as_str(), n)).collect();
+        let mut results = Vec::new();
+        for id in order {
+            let doc = &accepted[&id];
+            let hits = hits.remove(&id).unwrap_or_default();
+            let mut passages: Vec<Value> = hits
+                .iter()
+                .take(PASSAGES_PER_RESULT)
+                .map(|h| Self::passage(h, &needles))
+                .collect();
+            if let Some(near) = near.get(id.as_str()) {
+                let passage = Self::near_passage(near);
+                let shown = passages.iter().any(|p| p["heading"] == passage["heading"]);
+                if !shown && passages.len() < PASSAGES_PER_RESULT {
+                    passages.push(passage);
+                }
+            }
+            results.push(json!({
+                "reference": doc.id,
+                "relative_path": doc.path,
+                "title": doc.title,
+                "changed": self.file_changed(doc),
+                "passages": passages,
+                "more_passages": hits.len() > PASSAGES_PER_RESULT,
+                "reasons": Self::reasons(!hits.is_empty(), near.contains_key(id.as_str())),
+            }));
+        }
+        self.page(request, results, semantic)
+    }
+
+    fn matching_text(
+        &self,
+        phrase: &String,
+        words: &[String],
+        accepted: &HashMap<String, Doc>,
+    ) -> Result<TextMatches> {
         let mut terms = vec![phrase.clone()];
         terms.extend(words.iter().cloned());
         let mut by_doc: BTreeMap<String, Vec<Hit>> = BTreeMap::new();
@@ -1675,7 +1986,7 @@ impl Archive {
         // document that shares one word below a verbatim hit would bury the
         // passage the caller quoted under unrelated documents.
         let tier = |hits: &[Hit]| -> u8 {
-            if hits.iter().any(|h| h.norm.contains(&phrase)) {
+            if hits.iter().any(|h| h.norm.contains(phrase)) {
                 2
             } else if !words.is_empty()
                 && words
@@ -1688,9 +1999,6 @@ impl Archive {
             }
         };
         let best_tier = by_doc.values().map(|hits| tier(hits)).max().unwrap_or(0);
-        let needles: Vec<String> = std::iter::once(phrase.clone())
-            .chain(words.clone())
-            .collect();
         let section_score = |hit: &Hit| {
             let phrase_hits = hit.norm.matches(phrase.as_str()).count() * 10;
             phrase_hits
@@ -1699,44 +2007,35 @@ impl Archive {
                     .filter(|w| hit.norm.contains(w.as_str()))
                     .count()
         };
-        let mut ranked: Vec<(usize, &Doc, Vec<&Hit>)> = by_doc
-            .iter()
-            .filter(|(_, hits)| tier(hits) == best_tier)
-            .filter_map(|(id, hits)| {
-                let mut hits: Vec<&Hit> = hits.iter().filter(|h| section_score(h) > 0).collect();
-                hits.sort_by_key(|h| std::cmp::Reverse(section_score(h)));
-                let score = hits.first().map(|h| section_score(h)).unwrap_or(0)
-                    + hits.iter().map(|h| section_score(h)).sum::<usize>();
-                (!hits.is_empty()).then(|| (score, &accepted[id], hits))
-            })
-            .collect();
-        ranked.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.path.cmp(&b.1.path)));
-        let results = ranked
+        let mut ranked: Vec<(usize, String, Vec<Hit>)> = by_doc
             .into_iter()
-            .map(|(_, doc, hits)| {
-                json!({
-                    "reference": doc.id,
-                    "relative_path": doc.path,
-                    "title": doc.title,
-                    "changed": self.file_changed(doc),
-                    "passages": hits
-                        .iter()
-                        .take(PASSAGES_PER_RESULT)
-                        .map(|h| Self::passage(h, &needles))
-                        .collect::<Vec<_>>(),
-                    "more_passages": hits.len() > PASSAGES_PER_RESULT,
-                    "reasons": [{ "source": "text" }],
-                })
+            .filter(|(_, hits)| tier(hits) == best_tier)
+            .filter_map(|(id, mut hits)| {
+                hits.retain(|h| section_score(h) > 0);
+                hits.sort_by_key(|h| std::cmp::Reverse(section_score(h)));
+                let score = hits.first().map(&section_score).unwrap_or(0)
+                    + hits.iter().map(&section_score).sum::<usize>();
+                (!hits.is_empty()).then_some((score, id, hits))
             })
             .collect();
-        self.page(request, results)
+        ranked.sort_by(|a, b| {
+            b.0.cmp(&a.0)
+                .then_with(|| accepted[&a.1].path.cmp(&accepted[&b.1].path))
+        });
+        Ok(TextMatches {
+            docs: ranked.into_iter().map(|(_, id, hits)| (id, hits)).collect(),
+            loose: best_tier == 0,
+        })
     }
 
     fn similar(&mut self, request: &Request) -> Result<Value> {
-        if matches!(request.str("mode")?, Some("semantic")) {
+        let mode = request.mode()?;
+        if mode == Mode::Semantic && self.embedder.is_none() {
             return Err(ArchiveError::SemanticUnavailable);
         }
-        let (source_id, sources): (Option<String>, Vec<String>) = match request.str("quote")? {
+        let quote = request.str("quote")?;
+        let heading = strings(request.0.get("heading"), "heading")?;
+        let (source_id, sources): (Option<String>, Vec<String>) = match quote {
             Some(quote) => (
                 request
                     .str("reference")?
@@ -1746,7 +2045,6 @@ impl Archive {
             ),
             None => {
                 let doc = self.resolve(request)?;
-                let heading = strings(request.0.get("heading"), "heading")?;
                 let sections: Vec<String> = text::sections(&doc.body)
                     .into_iter()
                     .filter(|s| heading.is_empty() || s.heading == heading)
@@ -1758,6 +2056,66 @@ impl Archive {
                 (Some(doc.id), sections)
             }
         };
+        let by_text = match mode {
+            Mode::Semantic => Vec::new(),
+            Mode::Both | Mode::Text => self.sharing_wording(&sources, source_id.as_deref())?,
+        };
+        let cue = match (quote, &source_id) {
+            (None, Some(id)) => Cue::Document {
+                id,
+                heading: &heading,
+            },
+            (quote, _) => Cue::Quote(quote.unwrap_or_default()),
+        };
+        let (near, semantic) =
+            self.near_if_wanted(mode, &cue, |id| Some(id) != source_id.as_deref())?;
+        let order = fuse(
+            &by_text
+                .iter()
+                .map(|(_, h)| h.doc.clone())
+                .collect::<Vec<_>>(),
+            &near.iter().map(|n| n.doc.clone()).collect::<Vec<_>>(),
+        );
+        let by_text: HashMap<&str, &(f64, Hit)> = by_text
+            .iter()
+            .map(|hit| (hit.1.doc.as_str(), hit))
+            .collect();
+        let near: HashMap<&str, &Near> = near.iter().map(|n| (n.doc.as_str(), n)).collect();
+        let mut results = Vec::new();
+        for id in order {
+            let Some(doc) = self.index.doc(&id)? else {
+                continue;
+            };
+            let rejected = match &source_id {
+                Some(source) => self.store.pair(source, &id)? == Some(PairState::Rejected),
+                None => false,
+            };
+            let (wording, near) = (by_text.get(id.as_str()), near.get(id.as_str()));
+            let passage = match (wording, near) {
+                (Some((_, hit)), _) => Self::passage(hit, &[]),
+                (None, Some(near)) => Self::near_passage(near),
+                (None, None) => continue,
+            };
+            let score = wording.map_or(0.0, |(score, _)| *score);
+            results.push(json!({
+                "reference": doc.id,
+                "relative_path": doc.path,
+                "title": doc.title,
+                "changed": self.file_changed(&doc),
+                "score": (score * 1000.0).round() / 1000.0,
+                "passages": [passage],
+                "rejected": rejected,
+                "reasons": Self::reasons(wording.is_some(), near.is_some()),
+            }));
+        }
+        self.page(request, results, semantic)
+    }
+
+    fn sharing_wording(
+        &self,
+        sources: &[String],
+        source_id: Option<&str>,
+    ) -> Result<Vec<(f64, Hit)>> {
         let source_grams: Vec<HashSet<String>> = sources
             .iter()
             .map(|s| text::trigrams(s))
@@ -1765,7 +2123,7 @@ impl Archive {
             .collect();
         let mut best: HashMap<String, (f64, Hit)> = HashMap::new();
         for hit in self.index.all_sections()? {
-            if Some(&hit.doc) == source_id.as_ref() {
+            if Some(hit.doc.as_str()) == source_id {
                 continue;
             }
             let grams = text::trigrams(&text::prose(&hit.original));
@@ -1778,28 +2136,8 @@ impl Archive {
             }
         }
         let mut ranked: Vec<(f64, Hit)> = best.into_values().collect();
-        ranked.sort_by(|a, b| b.0.total_cmp(&a.0));
-        let mut results = Vec::new();
-        for (score, hit) in ranked {
-            let Some(doc) = self.index.doc(&hit.doc)? else {
-                continue;
-            };
-            let rejected = match &source_id {
-                Some(id) => self.store.pair(id, &doc.id)? == Some(PairState::Rejected),
-                None => false,
-            };
-            results.push(json!({
-                "reference": doc.id,
-                "relative_path": doc.path,
-                "title": doc.title,
-                "changed": self.file_changed(&doc),
-                "score": (score * 1000.0).round() / 1000.0,
-                "passages": [Self::passage(&hit, &[])],
-                "rejected": rejected,
-                "reasons": [{ "source": "text" }],
-            }));
-        }
-        self.page(request, results)
+        ranked.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.doc.cmp(&b.1.doc)));
+        Ok(ranked)
     }
 
     fn related(&mut self, request: &Request) -> Result<Value> {
@@ -1903,7 +2241,13 @@ impl Archive {
             "index_dir": self.paths.index_dir().to_string_lossy(),
             "documents": self.index.count()?,
             "last_scan": self.index.last_scan()?.map(rfc3339),
-            "coverage": { "text": "complete", "semantic": "unavailable" },
+            "coverage": {
+                "text": "complete",
+                "semantic": match self.semantic_source()? {
+                    "available" => "complete",
+                    other => other,
+                },
+            },
             "retry_period_days": RETRY_PERIOD_DAYS,
         }))
     }

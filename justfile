@@ -28,5 +28,14 @@ test:
 stamp-check:
     tmp=$(mktemp -d) && cp Cargo.toml Cargo.lock "$tmp" && perl scripts/stamp-version.pl 0.0.0-ci "$tmp"
 
+# Build a release archive the way a release does, and try it.
+[unix]
+package:
+    bash scripts/package.sh v0.0.0-ci
+
+[windows]
+package:
+    @echo "No release archive is built for Windows; skipping."
+
 # Everything CI runs.
-ci: fmt-check lint test stamp-check
+ci: fmt-check lint test stamp-check package

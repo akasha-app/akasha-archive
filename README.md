@@ -6,8 +6,8 @@ People, scripts and AI assistants use the same command to file Markdown,
 find original passages and follow links. A person can still read and
 edit the files directly. Archive never calls a generative LLM.
 
-**First version, not released yet.** You can build the command from
-source and use it today:
+This is an experimental release: the request format can still change
+between versions. What works today:
 
 | Task | What works |
 | --- | --- |
@@ -31,7 +31,22 @@ With Nix, on macOS with Apple Silicon or Linux on x86_64 or ARM64:
 nix profile install github:akasha-app/akasha-archive
 ```
 
-With a current stable Rust and a C compiler:
+Without Nix, download the archive for your platform and the matching
+`.sha256` file from [GitHub Releases](https://github.com/akasha-app/akasha-archive/releases).
+In a directory containing only that pair, run
+
+```sh
+shasum -a 256 -c ./*.sha256
+tar -xzf ./*.tar.gz
+mkdir -p "$HOME/.local/bin"
+install -m 755 akasha-archive-*/akasha-archive "$HOME/.local/bin/akasha-archive"
+"$HOME/.local/bin/akasha-archive" --version
+```
+
+The macOS release uses a self-signed certificate. See
+[signing and trust](docs/release.md#macos-signing).
+
+To build from source instead, with a current stable Rust and a C compiler:
 
 ```sh
 cargo install --locked --git https://github.com/akasha-app/akasha-archive
@@ -177,4 +192,5 @@ words.
 ## Develop
 
 Enter `nix develop` and run `just ci` for formatting, lint and tests.
-[AGENTS.md](AGENTS.md) holds the project's conventions.
+[AGENTS.md](AGENTS.md) holds the project's conventions, and
+[docs/release.md](docs/release.md) the release procedure.

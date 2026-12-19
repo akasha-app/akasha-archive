@@ -2186,21 +2186,13 @@ impl Archive {
         sources: &[String],
         source_id: Option<&str>,
     ) -> Result<Vec<(f64, Hit)>> {
-        let source_grams: Vec<HashSet<String>> = sources
-            .iter()
-            .map(|s| text::trigrams(s))
-            .filter(|g| !g.is_empty())
-            .collect();
+        let wording = text::Wording::of(sources);
         let mut best: HashMap<String, (f64, Hit)> = HashMap::new();
         for hit in self.index.all_sections()? {
             if Some(hit.doc.as_str()) == source_id {
                 continue;
             }
-            let grams = text::trigrams(&text::prose(&hit.original));
-            let score = source_grams
-                .iter()
-                .map(|g| text::dice(g, &grams))
-                .fold(0.0, f64::max);
+            let score = wording.shared_with(&text::prose(&hit.original));
             if score >= SIMILARITY_THRESHOLD && best.get(&hit.doc).is_none_or(|(s, _)| score > *s) {
                 best.insert(hit.doc.clone(), (score, hit));
             }

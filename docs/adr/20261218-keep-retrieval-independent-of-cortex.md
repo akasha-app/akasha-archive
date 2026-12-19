@@ -1,6 +1,6 @@
 # Keep retrieval independent of Cortex
 
-Status: Proposed
+Status: Accepted
 
 ## Context
 

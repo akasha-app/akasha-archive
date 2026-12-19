@@ -1,6 +1,6 @@
 # Keep one authoritative file per document
 
-Status: Proposed
+Status: Accepted
 
 ## Context
 

@@ -1,6 +1,6 @@
 # Keep editorial choices independent of inference
 
-Status: Proposed
+Status: Accepted
 
 ## Context
 

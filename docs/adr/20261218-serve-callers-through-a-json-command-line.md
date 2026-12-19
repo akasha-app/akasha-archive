@@ -1,6 +1,6 @@
 # Serve callers through a JSON command line
 
-Status: Proposed
+Status: Accepted
 
 ## Context
 

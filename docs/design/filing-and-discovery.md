@@ -1,8 +1,11 @@
 # Filing once and discovering later
 
-Discussion draft. This explores the [open questions](questions.md).
-It assumes stable document IDs and generated pages for the examples.
-Neither assumption fixes a file format.
+This explored the [design questions](questions.md) before the command was
+written, and is kept for its reasoning. It does not describe the command:
+there is no `Records/` folder, no generated page, no document folder and
+no link history. [What was decided](#what-was-decided) lists the outcome,
+the [specification](../spec/README.md) describes what works, and
+[not implemented yet](not-implemented.md) lists what is missing.
 
 ## Start with an empty folder
 
@@ -127,12 +130,12 @@ merge step. Direct replacement can be offered under an explicit
 cooperative-writing agreement. Anyone bypassing it falls outside the
 guarantee. The same limits apply to link repairs and moves.
 
-## Decisions before implementation
+## What was decided
 
 - **A new topic hint creates a folder.** A single unambiguous name from
   the writing assistant is enough. Rejecting the topic later leaves the
   file where it is.
-- **Links are current paths.** The first release resolves Markdown
+- **Links are current paths.** Archive resolves Markdown
   links against today's files and keeps ID relationships only for
   relationships recorded through Archive. Durable link history waits
   until a reused path proves to be a real problem.

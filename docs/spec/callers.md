@@ -1,7 +1,5 @@
 # Calling Archive
 
-Status: Proposed
-
 Assistants, scripts and people call the same local command. It reads
 JSON requests on stdin and writes one JSON response per request on
 stdout, so one process can serve a stream of requests. Returned text is
@@ -14,44 +12,45 @@ error codes and rules file are in the [request format](requests.md).
 | Operation | Starts from | Returns |
 | --- | --- | --- |
 | Save | Finished Markdown and optional hints | The document's reference, path, version and unresolved links |
-| Read | A reference | The current text, path, version, classification and the bytes the last revision replaced |
+| Read | A reference | The current text, path, version, classification and the text the last revision replaced |
 | Revise | A reference, the version read and new text or a passage to replace | Applied, kept separately or stale |
 | Search, similar, related | See [search and discovery](discovery.md) | Results with references, passages and reasons |
 | Classify | A reference and a date, kind, topics or tags to set or clear | The document's classification |
-| Suggest | A reference and topics, tags or related documents, or a topic merge or alias | The suggestions with their source |
-| Decide | A suggestion, candidate or named target, and a verdict | The recorded editorial state |
+| Suggest | A reference and topics, tags or related documents, or a topic alias | The recorded suggestions |
+| Decide | A suggestion or named target, and a verdict | The recorded editorial state |
 | Move | A reference, a destination and optionally the preview's version | A preview of affected links, or the new path |
 | Look up vocabulary | A name or prefix | Matching topics, aliases and tags |
-| Refresh | Nothing or a set of files | What changed, moved, became unreadable or was removed |
+| Refresh | Nothing | What was added, changed, moved or removed, what cannot be read and which copies need review |
 | Status | Nothing | Archive and index locations, coverage, last scan and retry period |
 
-A document's classification lists its date, kind, topics, tags and
-relationships, each with its source. Classify records explicit
-assignments whether or not anything was suggested, and clearing one
-leaves inferred values to rules again. Suggest records caller
-suggestions as described in [filing](collection.md); it never overrides
-a rejection.
+A document's classification lists its date, kind, topics and tags, each
+with its source. Classify records explicit assignments whether or not
+anything was suggested, and clearing one leaves inferred values to rules
+again. Suggest records caller suggestions as described in
+[filing](collection.md); it never overrides a rejection.
 
-Decide confirms, rejects or undoes a classification, a relationship, a
-candidate, a proposed move, a link repair, a topic merge or alias, or
-which of two copies is the original. It takes either a pending
-suggestion or a target it names directly, such as two documents or two
-topics.
+Decide confirms, rejects or undoes a classification, a relationship
+between two documents or a topic alias. It takes either a recorded
+suggestion or a target it names directly, such as the pair of documents
+a lookup returned. It also confirms that a reported copy is a document
+of its own, as in [editing](editing.md#refresh-after-a-direct-edit).
 
 A Move without a version only previews: it changes nothing and returns
-the affected links and the document's version. A Move with that
+the documents whose links would break and the document's version.
+Relative links inside the moved document can break too; the preview does
+not list them, and Related shows them after the move. A Move with that
 version performs the move, or reports it stale if the document changed
 since the preview.
 
 ## References and versions
 
-Every saved document has a reference. It survives moves Archive
-performs or recognizes. A move Archive cannot recognize is reported for
-review, as in [editing](editing.md). A path names whatever file is
-there now and may later name another document, so a caller that keeps
-a pointer, such as a Cortex memory's source, keeps the reference.
-Every operation that names a document accepts either. Every response
-that names a document returns both.
+Every saved document has a reference. It survives moves Archive performs
+or recognizes, as in [editing](editing.md). A path names whatever file
+is there now and may later name another document, so a caller that keeps
+a pointer, such as a Cortex memory's source, keeps the reference. An
+operation that starts from a document accepts either. Related documents
+and pairs are named by reference. The [request format](requests.md)
+lists what each response returns.
 
 A version is the SHA-256 digest of the file's bytes. A caller that read
 the file directly computes the version of the text it read; it never
@@ -98,9 +97,8 @@ leave them visible as unresolved.
 ## Freshness and failures
 
 Text saved or revised through Archive is searchable when the call
-returns. Semantic coverage may lag, and lookups report it. Changes made
-outside Archive appear after a refresh. Until then a lookup marks any
-result whose file changed.
+returns. Changes made outside Archive appear after a refresh. Until then
+Search and Similar mark any result whose file changed.
 
 A request that fails gets an error response with a stable error code,
 which never echoes document text. In a stream, every request gets its
@@ -122,7 +120,8 @@ Every request that changes the archive can carry a request key chosen
 by the caller, and a save must. Within the retry period, repeating a
 request with the same key and input returns the response it first
 produced and changes nothing again, even if the document has changed
-since. The same key with different input is refused. Status reports
+since. A request that failed is not remembered; repeating it runs it
+again. The same key with different input is refused. Status reports
 the retry period. A response to a repeated request says it is a
 repeat and gives the document's current path, so the caller reads the
 current state before acting on it.
@@ -138,10 +137,11 @@ remaining steps without writing the file again.
 
 ## Result size
 
-A caller can limit how many results and passages a lookup returns.
-A response says when more exist, and the caller can continue from where
-it stopped. Excerpts stay short enough to quote. A caller reads a whole
-document through Read or the file itself.
+A caller can limit how many results Search and Similar return. The
+response says when more exist, and the caller can continue from where it
+stopped. Each result shows only its best passages. Excerpts stay short
+enough to quote. A caller reads a whole document through Read or the
+file itself.
 
 ## Agent skills
 

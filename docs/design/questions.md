@@ -1,5 +1,11 @@
 # Design review
 
+The reasoning behind the design. A **Decision** is what was chosen;
+working directions, recommendations and hypotheses record the thinking
+that led there and can go beyond what the command does. The
+[specification](../spec/README.md) describes the command as it is, and
+[not implemented yet](not-implemented.md) lists what is missing.
+
 ## How much filing should happen automatically?
 
 **Working direction.** The best starting point varies by document.
@@ -12,13 +18,16 @@ automatically. Offer later moves with the old path, destination, reason
 and affected links. Even moving an inbox item requires accepting the
 proposal. This costs a review step but keeps saved paths predictable.
 
+**Decision.** Place once on intake, as described. Proposed moves are
+[not implemented yet](not-implemented.md#proposed-moves-and-link-repairs).
+
 ## Which paths should work without Archive?
 
 **Hypothesis.** Someone browsing by topic wants diaries and guides
 together without having two editable copies of either.
 
 **Recommendation.** Generate disposable Markdown lists under `Browse/`.
-For example, the Star Club page in the [walkthrough](../../README.md)
+For example, a Star Club page for the [walkthrough](../../README.md)
 could contain just these links:
 
 ```markdown
@@ -83,14 +92,15 @@ folder. Every later suggestion is a candidate. It never moves a file.
 
 ## How should we evaluate retrieval?
 
-**Open.** Model choice, section boundaries, ranking, and how Japanese
-text is split into searchable words. Japanese has no spaces between
+**Open.** Model choice and how to rank semantic matches. The decision
+below settles section boundaries and how Japanese text is split into
+searchable words for text search. Japanese has no spaces between
 words, so even search without a model depends on that choice. Character
 n-grams need no dictionary but grow the index. A morphological analyzer
 needs a dictionary and can miss names it does not know. Normalizing
 full-width and half-width forms or kana variants also changes what
 counts as a text match. Archive keeps its own indexes
-([proposal](../adr/20261218-keep-retrieval-independent-of-cortex.md)),
+([decision](../adr/20261218-keep-retrieval-independent-of-cortex.md)),
 so model files and libraries are all it can share with Cortex.
 
 Compare text-only and hybrid retrieval before selecting a model. Build
@@ -127,11 +137,10 @@ rank fusion.
 ## What should the command's requests look like?
 
 **Working direction.** One command takes JSON requests, like Cortex
-([proposal](../adr/20261218-serve-callers-through-a-json-command-line.md)).
-The [calling proposal](../spec/callers.md) names operations, outcomes
-and error conditions, not field names or error codes. Settle those with
-the first implementation and describe them in full in the spec before
-accepting it. A content hash serves as the version because a caller
+([decision](../adr/20261218-serve-callers-through-a-json-command-line.md)).
+The [calling spec](../spec/callers.md) names operations, outcomes and
+error conditions, and the [request format](../spec/requests.md) holds
+field names and error codes. A content hash serves as the version because a caller
 that read the file directly can compute it. A counter would need
 Archive to observe every edit.
 
@@ -139,9 +148,7 @@ Archive to observe every edit.
 Cortex. A subcommand reads one JSON object, or one object per line,
 from stdin. Request keys are kept for 30 days, long enough for an agent
 to retry after an interrupted session. No MCP wrapper until a host
-without a shell needs Archive. The first implementation settled the
-field names and error codes; the [request format](../spec/requests.md)
-describes them.
+without a shell needs Archive.
 
 ## What should the first version preserve?
 
@@ -156,10 +163,11 @@ imports, automatic revision history, enforced immutability, remote
 synchronization and permanent deletion tools. A folder copy can preserve
 the current collection but cannot recover overwritten versions.
 
-**Decision.** The first release implements every operation in the
-[calling proposal](../spec/callers.md) with text search only. Generated
-`Browse/` pages, embeddings and proposed moves come later; until then
-a reader browses folders and moves files with Move.
+**Decision.** The first version has every operation in the
+[calling spec](../spec/callers.md), with text search only. Generated
+`Browse/` pages, embeddings and proposed moves come later, with the rest
+of what is [not implemented yet](not-implemented.md); until then a reader
+browses folders and moves files with Move.
 
 ## How do these choices interact?
 

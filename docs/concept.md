@@ -39,8 +39,8 @@ People, scripts and assistants use the same tools to look up topics,
 suggest connections and correct classifications. Archive applies local
 rules even when nobody supplies hints.
 
-Writing and interpreting prose belong to callers. Archive can use an
-optional local embedding model to find passages expressed in different
+Writing and interpreting prose belong to callers. An optional local
+embedding model is meant to help find passages expressed in different
 words. A close match gives the reader something to inspect. It cannot
 decide where a document belongs or what its author meant.
 

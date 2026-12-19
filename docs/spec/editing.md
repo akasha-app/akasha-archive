@@ -1,7 +1,5 @@
 # Editing outside Archive
 
-Status: Proposed
-
 ## Refresh after a direct edit
 
 A reader can edit a document in a text editor. After a successful
@@ -9,24 +7,32 @@ refresh, discovery reflects the saved text. Refresh leaves the prose
 alone. A file that cannot be read is reported separately from a
 confirmed removal.
 
-A recognized move keeps the document's relationships and corrections.
-Ambiguous copies or moves are surfaced for review. A reader can identify
-the original and keep a copy as a distinct document. Archive never
+Archive recognizes a move by the identity it wrote into the file, and
+the document keeps its relationships and corrections. A file another
+tool wrote carries no identity. Moving it outside Archive counts as a
+removal and a new document; moving it through Archive keeps its
+reference.
+
+When several files carry one identity, Archive treats the file at the
+last known path as the original and reports the others for review. If
+none is at that path, it treats one of them as the original. A reader
+can confirm a reported copy as a document of its own. Archive never
 silently assigns one document's decisions to both.
 
 ## Links and removal
 
-Before an Archive-assisted move, the reader can inspect affected local
-links. After a move, Archive updates its own views. Relative links in
-authored prose may break in an ordinary reader. Archive reports known
-breakage and offers repairs for review. It leaves ambiguous targets
-unresolved. References from outside the collection may be unknown.
+Before an Archive-assisted move, the reader can see which documents link
+to the one being moved. Archive never rewrites links in authored prose,
+so relative links may break. Related lists a document's broken links as
+unresolved, and a link to a copy awaiting review counts as one.
+References from outside the collection may be unknown.
 
 A refresh confirms an external removal when the file is gone, no moved
-copy matches it and its folder can still be read. A missing file in an
-unreadable folder is reported as unreadable instead. After a confirmed
-removal, the document disappears from active results. Remaining references show a missing target. Refresh neither
-recreates the file from cached text nor deletes linked attachments.
+copy matches it and its folder can still be read. When a folder cannot
+be read, Archive reports the folder as unreadable and removes nothing in
+it. After a confirmed removal, the document disappears from results.
+Links to it become unresolved. Refresh neither recreates the file from
+cached text nor deletes linked attachments.
 
 ## Conflicting changes
 

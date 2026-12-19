@@ -1,7 +1,5 @@
 # Filing documents
 
-Status: Proposed
-
 ## Save without filing
 
 A person or assistant can supply finished Markdown without choosing a
@@ -19,7 +17,7 @@ The writer gets the actual path even if further organization fails.
 A record can carry a date and a kind. The date is the day the writing
 is about, such as the evening a diary entry describes. The kind names
 what the writing is, such as a diary entry, a guide or a memo. The
-writer supplies either one, or a local rule infers it. Neither comes
+writer supplies them; Archive never infers either one, and neither comes
 from file timestamps. A reader can correct both like any other
 classification.
 
@@ -35,10 +33,10 @@ rule matches. Suggestions alone cannot override a rejection. When no
 caller supplies context, known names, text rules and explicit links
 still contribute to discovery.
 
-Inferred tags and related documents appear automatically with their
-source. Readers can distinguish an authored link from a suggestion and
-see why a suggestion appeared. Only resolved explicit links count as
-backlinks. A shared tag alone never asserts that one author cited another.
+Inferred topics and tags appear automatically with their source. Readers
+can distinguish an authored link from a suggested relationship. Only
+resolved explicit links count as backlinks. A shared tag alone never
+asserts that one author cited another.
 
 A reader can confirm, reject or undo a classification or relationship.
 The choice survives refresh and index loss. Repeating organization
@@ -47,11 +45,10 @@ results without accumulating duplicates. Refresh recomputes rule
 matches while preserving explicit decisions.
 
 Once filed, a document stays where the reader placed or found it until
-someone accepts a move or moves it directly. Changing a title or
-correcting a tag alone does not rename the file.
+someone moves it. Changing a title or correcting a tag alone does not
+rename the file.
 
-See [search and discovery](discovery.md) for how readers find records
-and how optional indexes affect results.
+See [search and discovery](discovery.md) for how readers find records.
 
 ## Where the archive lives
 

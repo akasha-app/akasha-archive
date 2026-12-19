@@ -2,90 +2,155 @@
 
 Akasha Archive keeps finished writing readable and easy to find.
 
-**Design draft.** There is no executable yet. The examples illustrate
-the proposed experience.
-
-People, scripts and AI assistants use the same tools to file Markdown,
-find original passages and maintain links. A person can still read and
+People, scripts and AI assistants use the same command to file Markdown,
+find original passages and follow links. A person can still read and
 edit the files directly. Archive never calls a generative LLM.
 
-| Task | Available without a model | With optional local embeddings |
-| --- | --- | --- |
-| File and organize | Choose a path, apply rules, track tags and links | Same behavior |
-| Search by question | Match words and filter by metadata | Also find passages phrased differently |
-| Find similar writing | Compare wording with a source document | Also compare meaning |
-| Explore relationships | Follow links, topics and tags | Also see semantic candidates |
+**First version, not released yet.** You can build the command from
+source and use it today:
 
-## One evening, two ways back
+| Task | What works |
+| --- | --- |
+| File and organize | Save with or without a destination, apply local rules, track topics, tags and links, preview and perform moves |
+| Search | Match words in English and Japanese, filter by folder, date, kind, topic and tag |
+| Find similar writing | Compare wording with a document, a section or a quote |
+| Explore relationships | Follow links and backlinks, shared topics and tags, confirmed and suggested relationships |
+| Revise | Replace a passage or the whole text, with stale edits kept instead of applied |
+
+Searching by meaning with local embeddings, generated `Browse/` pages
+and proposed moves are designed but
+[not implemented yet](docs/design/not-implemented.md).
+
+## Install
+
+With Nix, on macOS with Apple Silicon or Linux on x86_64 or ARM64:
+
+```sh
+nix profile install github:akasha-app/akasha-archive
+```
+
+With a current stable Rust and a C compiler:
+
+```sh
+cargo install --locked --git https://github.com/akasha-app/akasha-archive
+```
+
+To teach an assistant when and how to call the command, install its
+skill:
+
+```sh
+akasha-archive install skills "$HOME/.claude/skills"  # Claude Code
+akasha-archive install skills "$HOME/.agents/skills"  # Codex
+```
+
+Archive keeps documents in `~/.local/share/akasha/archive`. Set
+`AKASHA_ARCHIVE` to an absolute directory to keep them somewhere more
+visible.
+
+## One evening, three ways back
 
 An assistant saves a field guide and a diary entry. The author gives
 neither a folder. A third note mentions only an unexplained red light.
+Each operation reads JSON requests on stdin and writes one JSON response
+per request. This example uses a temporary archive and formats the
+responses with [jq](https://jqlang.org/):
 
-```text
-archive/
-├── Topics/
-│   └── Star Club/
-│       └── Field guide.md
-├── Diary/
-│   └── 2026/
-│       └── 12/
-│           └── 2026-12-12 First frost.md
-├── Inbox/
-│   └── Red light.md
-└── Browse/
-    ├── Topics/
-    │   └── Star Club.md
-    └── Tags/
-        └── frost.md
+```sh
+(
+  set -e
+  unset AKASHA_ARCHIVE
+  AKASHA_DATA=$(mktemp -d)
+  export AKASHA_DATA
+  trap 'rm -rf "$AKASHA_DATA"' EXIT
+  archive="$AKASHA_DATA/archive"
+
+  # A local rule: a title that mentions frost gets the tag "frost".
+  mkdir -p "$archive/.akasha"
+  echo '{"tags": [{"tag": "frost", "title_contains": "frost"}]}' \
+    > "$archive/.akasha/rules.json"
+
+  echo "Save:"
+  akasha-archive save <<'EOF' | jq -r '.relative_path'
+{"key": "guide", "topics": ["Star Club"], "text": "# Field guide\n\nUse a dim red lamp to keep your eyes adjusted to the dark.\n"}
+{"key": "diary", "date": "2026-12-12", "kind": "diary", "text": "# First frost\n\nAt Star Club we wrapped the eyepiece in a scarf.\n"}
+{"key": "light", "text": "# Red light\n\nA red light blinked behind the shed.\n"}
+EOF
+
+  echo "Find by word, topic and date:"
+  akasha-archive search <<'EOF' | jq -r '[.results[].title] | join(", ")'
+{"query": "scarf"}
+{"filters": {"topic": "Star Club"}}
+{"filters": {"date_from": "2026-12-01", "date_to": "2026-12-31"}}
+EOF
+
+  echo "Edit the file directly, refresh, and find the new word:"
+  diary="$archive/Diary/2026/12/2026-12-12 First frost.md"
+  perl -pi -e 's/scarf/sleeve/' "$diary"
+  akasha-archive refresh < /dev/null | jq -r '.changed[].relative_path'
+  echo '{"query": "sleeve"}' | akasha-archive search \
+    | jq -r '.results[].passages[].excerpt'
+)
 ```
 
-1. **Save.** The entry titled “First frost” says “At Star Club we
-   wrapped the eyepiece in a scarf.” It carries a diary date. The
-   assistant supplies “Star Club” as the guide's topic. Both documents
-   open in any text editor.
-2. **Organize.** The date supplies the diary path. A known name
-   connects the entry to Star Club. A title rule adds the tag
-   `frost`. “Red light” stays searchable in the inbox.
-3. **Find.** Remember the club? Open `Browse/Topics/Star Club.md`
-   and follow a relative link to either document. Remember only the
-   scarf? Search the text for “scarf”. Know the night? Open December.
-4. **Edit.** A reader corrects “scarf” to “sleeve” in the diary.
-   After refresh, “sleeve” finds the entry. The path stays put.
+It prints:
+
+```text
+Save:
+Topics/Star Club/Field guide.md
+Diary/2026/12/2026-12-12 First frost.md
+Inbox/Red light.md
+Find by word, topic and date:
+First frost
+First frost, Field guide
+First frost
+Edit the file directly, refresh, and find the new word:
+Diary/2026/12/2026-12-12 First frost.md
+At Star Club we wrapped the eyepiece in a sleeve.
+```
+
+- **Save.** The topic the assistant supplied gives the guide its folder,
+  and the date gives the diary entry its path. “Red light” stays
+  searchable in the inbox. All three open in any text editor.
+- **Organize.** The diary entry names a known topic, so it joins Star
+  Club without a hint. The title rule adds the tag `frost`.
+- **Find.** Remember the scarf, the club or the month? Each one leads
+  back to the entry.
+- **Edit.** After a refresh, “sleeve” finds the corrected entry. The
+  path stays put.
 
 A person saving the same diary entry with its date gets the same
-date-based placement and title rule without an assistant. If nobody
-has introduced “Star Club” as a topic yet, the phrase remains searchable
-as text. Adding the topic later lets a refresh connect the entry.
+placement and tag without an assistant. If nobody has introduced “Star
+Club” as a topic yet, the phrase remains searchable as text. Adding the
+topic later connects the entry.
 
-The tree shows reader-facing files. Folder names and generated browse
-pages are proposals. Only one copy of each document needs editing.
+Archive adds an `akasha-id` field to the front matter of a file it saves
+and leaves the prose alone. The
+[request format](docs/spec/requests.md) lists every operation and field.
 
-## Find a passage without remembering its words
+## Connect a note to what explains it
 
-Suppose the field guide says “Use a dim red lamp to keep your eyes
-adjusted to the dark.” A search for “preserving night vision” might
-surface that passage with local embeddings. Without them, a reader can
-search for “red lamp” or browse Star Club. Either way the result opens
-the guide itself.
+An assistant organizing “Red light” can search for “red lamp”, read the
+guide and suggest a connection. The suggestion never moves the note or
+adds a citation. If the reader rejects it, Related stops suggesting the
+pair and Similar marks it as rejected, whichever note the lookup starts
+from.
 
-An assistant organizing “Red light” can ask for similar documents,
-read the matching section and propose a connection. The match alone
-never moves the note or adds a citation. If the reader rejects the
-connection, Related stops suggesting it and Similar marks it as
-rejected, whichever note the lookup starts from.
+Archive matches wording, not meaning. A search for “preserving night
+vision” does not find the guide, because the guide uses none of those
+words.
 
-## Review the design
+## Read more
 
-Start with the [concept](docs/concept.md) and
-[open decisions](docs/design/questions.md).
+- [Concept](docs/concept.md): what Archive is and for whom
+- Specification: [filing](docs/spec/collection.md),
+  [search and discovery](docs/spec/discovery.md),
+  [editing](docs/spec/editing.md), [calling Archive](docs/spec/callers.md)
+  and the [request format](docs/spec/requests.md)
+- [Decisions](docs/adr/) and the [design review](docs/design/questions.md)
+  behind them
+- [Not implemented yet](docs/design/not-implemented.md)
 
-Accepted decisions keep [generation with callers](docs/adr/20261217-keep-text-generation-in-calling-applications.md)
-and [vector search optional and local](docs/adr/20261217-make-vector-search-optional-and-local.md).
-Proposals cover
-[one authoritative file](docs/adr/20261217-keep-one-authoritative-file-per-document.md),
-[editorial choices](docs/adr/20261217-keep-editorial-choices-independent-of-inference.md),
-[retrieval independent of Cortex](docs/adr/20261218-keep-retrieval-independent-of-cortex.md)
-and [a JSON command line for callers](docs/adr/20261218-serve-callers-through-a-json-command-line.md).
-The draft specifications describe [filing](docs/spec/collection.md),
-[search and discovery](docs/spec/discovery.md), [editing](docs/spec/editing.md),
-[calling Archive](docs/spec/callers.md) and its [request format](docs/spec/requests.md).
+## Develop
+
+Enter `nix develop` and run `just ci` for formatting, lint and tests.
+[AGENTS.md](AGENTS.md) holds the project's conventions.

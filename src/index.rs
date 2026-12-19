@@ -2,8 +2,9 @@ use crate::embedder::is_japanese;
 use crate::error::Result;
 use crate::paths::create_private_dir;
 use crate::text::{self, normalize};
-use rusqlite::{Connection, OptionalExtension, params};
-use std::path::Path;
+use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
+use std::fs::File;
+use std::path::{Path, PathBuf};
 
 pub(crate) struct Doc {
     pub id: String,
@@ -64,9 +65,10 @@ fn floats(bytes: &[u8]) -> Vec<f32> {
 
 pub(crate) struct Index {
     db: Connection,
+    turns: PathBuf,
 }
 
-const LAYOUT: i64 = 2;
+const LAYOUT: i64 = 3;
 
 const DOC_COLUMNS: &str = "id, path, version, title, front, body";
 
@@ -113,25 +115,56 @@ fn quoted(term: &str) -> String {
     format!("\"{}\"", term.replace('"', "\"\""))
 }
 
+fn layout(db: &Connection) -> Result<i64> {
+    Ok(db.query_row("PRAGMA user_version", [], |row| row.get(0))?)
+}
+
 impl Index {
     pub fn open(dir: &Path) -> Result<Self> {
         create_private_dir(dir)?;
         let db = Connection::open(dir.join("index.sqlite3"))?;
-        let layout: i64 = db.query_row("PRAGMA user_version", [], |row| row.get(0))?;
-        if layout != LAYOUT {
-            // The records hold everything the index does, so an index with
-            // another layout is dropped and the next scan fills a new one.
-            db.execute_batch(&format!(
-                "BEGIN IMMEDIATE;
-                 DROP TABLE IF EXISTS docs; DROP TABLE IF EXISTS sections;
-                 DROP TABLE IF EXISTS links; DROP TABLE IF EXISTS state;
-                 DROP TABLE IF EXISTS passages;
-                 PRAGMA user_version = {LAYOUT};
-                 COMMIT;"
-            ))?;
+        // Without secure deletion the text of an erased document stays in
+        // the file until something else happens to be written over it.
+        db.execute_batch("PRAGMA synchronous = NORMAL; PRAGMA secure_delete = ON;")?;
+        let index = Self {
+            db,
+            turns: dir.join("scan.lock"),
+        };
+        if !index.is_ready()? {
+            // SQLite does not wait for another connection that changes the
+            // journal mode, it fails at once.
+            let _turn = index.turn();
+            index.prepare()?;
         }
-        db.execute_batch(
-            "PRAGMA journal_mode = WAL;
+        Ok(index)
+    }
+
+    fn is_ready(&self) -> Result<bool> {
+        let mode: String = self
+            .db
+            .query_row("PRAGMA journal_mode", [], |row| row.get(0))?;
+        Ok(mode == "wal" && layout(&self.db)? == LAYOUT)
+    }
+
+    fn prepare(&self) -> Result<()> {
+        self.db.execute_batch("PRAGMA journal_mode = WAL;")?;
+        let tx = Transaction::new_unchecked(&self.db, TransactionBehavior::Immediate)?;
+        // Another command may have made the tables in the meantime, and
+        // filled them.
+        if layout(&tx)? != LAYOUT {
+            Self::lay_out(&tx)?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// The records hold everything the index does, so an index with another
+    /// layout is dropped and the next scan fills a new one.
+    fn lay_out(db: &Connection) -> Result<()> {
+        db.execute_batch(&format!(
+            "DROP TABLE IF EXISTS docs; DROP TABLE IF EXISTS sections;
+             DROP TABLE IF EXISTS links; DROP TABLE IF EXISTS state;
+             DROP TABLE IF EXISTS passages;
              CREATE TABLE IF NOT EXISTS docs (
                  id TEXT PRIMARY KEY, path TEXT NOT NULL UNIQUE, version TEXT NOT NULL,
                  title TEXT NOT NULL, front TEXT, body TEXT NOT NULL,
@@ -156,9 +189,21 @@ impl Index {
                  key TEXT PRIMARY KEY, model TEXT NOT NULL, vector BLOB NOT NULL);
              CREATE TABLE IF NOT EXISTS ambiguous (path TEXT PRIMARY KEY, id TEXT NOT NULL);
              CREATE TABLE IF NOT EXISTS removed (id TEXT PRIMARY KEY, path TEXT NOT NULL);
-             CREATE TABLE IF NOT EXISTS state (key TEXT PRIMARY KEY, value TEXT NOT NULL);",
-        )?;
-        Ok(Self { db })
+             CREATE TABLE IF NOT EXISTS state (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+             INSERT INTO sections (sections, rank) VALUES ('secure-delete', 1);
+             PRAGMA user_version = {LAYOUT};"
+        ))?;
+        Ok(())
+    }
+
+    /// Waits until no other command scans for this index, and keeps others
+    /// waiting until the file is dropped. Without turns, commands that start
+    /// together each fill a new index and time out on the database. None
+    /// where the file system has no locks.
+    pub fn turn(&self) -> Option<File> {
+        let file = File::create(&self.turns).ok()?;
+        file.lock().ok()?;
+        Some(file)
     }
 
     pub fn last_scan(&self) -> Result<Option<i64>> {
@@ -188,9 +233,18 @@ impl Index {
             .or_else(|| text::title(parsed.body))
             .unwrap_or_else(|| "Untitled".into());
         let link_path = text::link_name(path);
-        let tx = self.db.unchecked_transaction()?;
-        self.forget_in(&tx, id)?;
-        tx.execute("DELETE FROM docs WHERE path = ?1", [path])?;
+        // Not deferred: one that reads first fails at once, without waiting,
+        // when another command writes in between.
+        let tx = Transaction::new_unchecked(&self.db, TransactionBehavior::Immediate)?;
+        // Only what is there: each call reads every section, which a first
+        // scan would otherwise do for every document.
+        let replaced = tx
+            .prepare_cached("SELECT id FROM docs WHERE id = ?1 OR path = ?2")?
+            .query_map([id, path], |row| row.get::<_, String>(0))?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        for known in replaced {
+            self.forget_in(&tx, &known)?;
+        }
         tx.execute("DELETE FROM removed WHERE id = ?1", [id])?;
         tx.execute(
             "INSERT INTO docs (id, path, version, title, front, body, stem, link_path)
@@ -260,11 +314,12 @@ impl Index {
         Ok(())
     }
 
-    pub fn remove(&self, id: &str, path: &str) -> Result<()> {
+    pub fn remove(&self, id: &str) -> Result<()> {
         self.forget_in(&self.db, id)?;
+        // Not the path: it holds the title, which has to go with the text.
         self.db.execute(
-            "INSERT OR REPLACE INTO removed (id, path) VALUES (?1, ?2)",
-            [id, path],
+            "INSERT OR REPLACE INTO removed (id, path) VALUES (?1, '')",
+            [id],
         )?;
         Ok(())
     }
@@ -413,6 +468,16 @@ impl Index {
         Ok(())
     }
 
+    /// Leaves nothing of a removed document on disk: neither its vectors nor
+    /// the text that still waits in the write-ahead log. A process that uses
+    /// the index at this moment keeps the log, and the next one empties it.
+    pub fn finish_removals(&self) -> Result<()> {
+        self.forget_unused_vectors()?;
+        self.db
+            .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))?;
+        Ok(())
+    }
+
     pub fn vector(&self, model: &str, key: &str) -> Result<Option<Vec<f32>>> {
         Ok(self
             .db
@@ -424,13 +489,14 @@ impl Index {
             .optional()?)
     }
 
-    pub fn vectors(&self, model: &str) -> Result<Vec<Embedded>> {
+    pub fn vectors(&self, model: &str, doc: Option<&str>) -> Result<Vec<Embedded>> {
         let mut statement = self.db.prepare_cached(
             "SELECT passages.id, passages.doc, vectors.vector, passages.japanese FROM passages
              JOIN vectors ON vectors.key = passages.key WHERE vectors.model = ?1
+               AND (?2 IS NULL OR passages.doc = ?2)
              ORDER BY passages.id",
         )?;
-        let rows = statement.query_map([model], |row| {
+        let rows = statement.query_map(params![model, doc], |row| {
             Ok(Embedded {
                 passage: row.get(0)?,
                 doc: row.get(1)?,
@@ -551,5 +617,40 @@ impl Index {
         self.db
             .execute("DELETE FROM ambiguous WHERE path = ?1", [path])?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::{Barrier, mpsc};
+    use std::time::Duration;
+
+    #[test]
+    fn one_command_at_a_time_scans_for_an_index() {
+        let dir = tempfile::tempdir().unwrap();
+        let first = Index::open(dir.path()).unwrap().turn().unwrap();
+        let second = Index::open(dir.path()).unwrap();
+        let (done, waiting) = mpsc::channel();
+        std::thread::spawn(move || done.send(second.turn().is_some()));
+        assert!(waiting.recv_timeout(Duration::from_millis(100)).is_err());
+        drop(first);
+        assert!(waiting.recv_timeout(Duration::from_secs(10)).unwrap());
+    }
+
+    #[test]
+    fn commands_that_make_an_index_together_all_open_it() {
+        for _ in 0..100 {
+            let dir = tempfile::tempdir().unwrap();
+            let together = Barrier::new(8);
+            std::thread::scope(|scope| {
+                for _ in 0..8 {
+                    scope.spawn(|| {
+                        together.wait();
+                        Index::open(dir.path()).unwrap();
+                    });
+                }
+            });
+        }
     }
 }

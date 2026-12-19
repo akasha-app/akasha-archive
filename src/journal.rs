@@ -107,7 +107,12 @@ pub(crate) struct Journal {
 impl Journal {
     pub fn open(dir: PathBuf) -> Result<Self> {
         create_private_dir(&dir)?;
-        Ok(Self { dir })
+        Ok(Self::at(dir))
+    }
+
+    /// A journal that is only read, so a missing directory stays missing.
+    pub fn at(dir: PathBuf) -> Self {
+        Self { dir }
     }
 
     fn path(&self, writer: &str) -> PathBuf {

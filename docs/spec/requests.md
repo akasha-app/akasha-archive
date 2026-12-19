@@ -7,7 +7,7 @@ in [calling Archive](callers.md).
 ## Invocation
 
 ```sh
-akasha-archive <operation> < requests.json
+akasha-archive <operation> [--record <name>] < requests.json
 akasha-archive install skills <dir>
 akasha-archive install model
 akasha-archive --version
@@ -36,9 +36,13 @@ expected ones, and with `semantic_unavailable` in a build without embeddings.
 
 Any other arguments print the usage and fail without reading stdin.
 
+`--record` gives the `record` of every request that names none itself.
+
 `AKASHA_DATA` names the data directory and `AKASHA_ARCHIVE` the archive
 directory, as in [filing](collection.md#where-the-archive-lives). Both
-must be absolute paths.
+must be absolute paths. An archive directory that lies in `archive-records`
+in the data directory, or holds it, fails with `invalid_configuration`, since
+Archive keeps and deletes the indexes of other records there.
 
 ## Common fields
 
@@ -50,6 +54,9 @@ must be absolute paths.
 | `path` | Responses | The absolute path of the file |
 | `relative_path` | Responses | The path relative to the archive directory |
 | `version` | Requests and responses | SHA-256 of the file's bytes, in lower-case hex |
+| `record` | Requests | The [record](#other-records) to restrict the request to |
+| `record` | Responses | The record something comes from, only when it is not the own one |
+| `unreadable_records` | Responses of lookups, `status` and `embed` | The records whose archive could not be read, or not all of it; left out when there are none |
 | `repeat` | Responses to requests with a key | `true` when the response repeats a stored one |
 
 Dates are `YYYY-MM-DD`. A request field Archive does not know is ignored.
@@ -82,7 +89,7 @@ relative to the archive directory.
 | `refresh` | nothing | `changed`, `moved`, `added`, `removed`, `unreadable`, `ambiguous`, `last_scan`, and `browse` with the response of `browse`, null when there are no pages, or an `error` when they could not be updated |
 | `browse` | nothing | `folder`, the counts `written`, `unchanged` and `removed`, and `edited`, the paths left as they were |
 | `embed` | optional `limit` | `embedded` and `remaining`, both in passages |
-| `status` | nothing | `archive_dir`, `index_dir`, `documents`, `last_scan`, `coverage`, `retry_period_days` |
+| `status` | nothing | `archive_dir`, `index_dir`, `documents`, `last_scan`, `coverage`, `retry_period_days`, and `records` with the same of each other archive |
 
 A `destination` ending in `/` names a folder. Save then names the file
 after its title, and Move keeps the file's name, as Restore does. Otherwise it names a file ending in `.md`. When Save or Revise wrote the
@@ -144,6 +151,47 @@ Each entry `refresh` lists has a `relative_path` and, unless it is
 unreadable, a `reference`. For a copy that is the reference of the
 original.
 
+## Other records
+
+`records.json` in the data directory lists the records of other secretaries
+whose documents Archive
+[also reads](collection.md#read-the-archive-of-another-secretary). The person
+writes it:
+
+```json
+{
+  "version": 1,
+  "name": "work",
+  "read": {
+    "home": {
+      "cortex": "/home/me/Shared/home/cortex",
+      "archive": "/home/me/Shared/home/archive"
+    }
+  }
+}
+```
+
+`name` is the name of the own record. Under each other name, `archive` is
+the absolute path of the archive directory there. `cortex` is for Cortex.
+One of them can be left out, and so can `read`. A name contains no slash and
+no colon. A field not shown here makes the file invalid.
+
+- `record` in `search`, `similar`, `read`, `related`, `vocabulary`, `embed`
+  and `status` restricts the request to that record. The own name stands for
+  the own archive. Any other name fails with `unknown_record`.
+- In a response a `reference` is as the other archive gives it, with the name
+  in `record` beside it: of each result, each entry of `related` and each
+  topic and tag, and of the whole response of `read` and `related`.
+- A document of another record is cited as `home/archive:<reference>`. These
+  operations take that form as `reference`, and also the plain reference or
+  a `path` together with `record`.
+- `similar` can start from a cited document and look through another record:
+  `record` then says where to look.
+- `last_scan` is that of the own archive, or of the one the request is
+  restricted to. `sources` covers every archive searched.
+- Every other operation fails with `foreign_record` when `record` is not the
+  own name, or when a reference in it cites a document of another record.
+
 ## Front matter
 
 Archive adds the identity of a document it saves as `akasha-id`, along
@@ -181,7 +229,10 @@ message is for people and never contains document text.
 | `semantic_unavailable` | The embedding model is not installed or cannot be used |
 | `invalid_destination` | The destination leaves the archive, passes through a link, is hidden, is not a `.md` file or, for a move or a restore, is taken |
 | `malformed_request` | The request, its operation or the stream is not valid |
-| `invalid_configuration` | The environment or the rules file is not valid |
+| `invalid_configuration` | The environment, the rules file or the list of other records is not valid |
+| `foreign_record` | The change concerns another secretary's record |
+| `unknown_record` | No documents are read from a record of this name |
+| `unreadable_record` | The archive of the record asked for cannot be read |
 | `skill_conflict` | The skill to install is already there with other content |
 | `install_error` | The skill or the model could not be read, downloaded or written, or the model's files are not the expected ones |
 | `storage_error`, `io_error` | Archive's own storage or the file system failed |

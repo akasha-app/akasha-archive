@@ -131,9 +131,9 @@ impl Common {
 /// Merges two rankings by reciprocal rank, so that their scores need no
 /// common scale. What both hold comes before what one holds at that rank,
 /// and a tie goes to the first ranking.
-pub(crate) fn fuse(first: &[String], second: &[String]) -> Vec<String> {
+pub(crate) fn fuse<K: Clone + PartialEq>(first: &[K], second: &[K]) -> Vec<K> {
     const DAMPING: f64 = 60.0;
-    let mut scored: Vec<(f64, &String)> = Vec::new();
+    let mut scored: Vec<(f64, &K)> = Vec::new();
     for ranking in [first, second] {
         for (rank, id) in ranking.iter().enumerate() {
             let score = 1.0 / (DAMPING + 1.0 + rank as f64);

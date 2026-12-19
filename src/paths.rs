@@ -61,6 +61,20 @@ impl Paths {
         self.states_dir().join(self.archive_key())
     }
 
+    pub(crate) fn settings(&self) -> PathBuf {
+        self.data.join("records.json")
+    }
+
+    pub(crate) fn data_dir(&self) -> &Path {
+        &self.data
+    }
+
+    /// Holds what is needed to read the archives of other records, each in
+    /// a folder of its own.
+    pub(crate) fn records_dir(&self) -> PathBuf {
+        self.data.join("archive-records")
+    }
+
     pub(crate) fn trash_dir(&self) -> PathBuf {
         self.metadata_dir().join("trash")
     }

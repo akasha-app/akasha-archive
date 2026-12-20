@@ -50,25 +50,6 @@ EOF
 
 Cite a result by its title and `relative_path`, and quote its excerpt.
 
-## Read what another secretary filed
-
-A result with `"record": "home"` is a document of another secretary of the
-same person, named `home`. Results without `record` are your own.
-
-- Cite it as `home/archive:<reference>`, also as the `source` of a memory.
-  `read`, `similar` and `related` take that form as `reference`.
-- `"record": "home"` in a request asks that archive alone, and your own name
-  asks yours alone.
-- Where the two disagree, follow your own document. Do not save a copy of
-  the other one.
-- You cannot revise, classify, relate, move or remove it. `foreign_record`
-  says so, and no other request gets around it. Tell the user that the other
-  secretary has to do it.
-- `unreadable_records` names records that are missing from the answer, at
-  least in part. Say so when it matters for the decision.
-- It can be private. Tell others about it only when the user agreed to
-  exactly that.
-
 ## Revise
 
 Read first, then send the `version` you read:

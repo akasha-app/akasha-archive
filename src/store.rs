@@ -1,6 +1,7 @@
+use crate::archive::write_atomically;
 use crate::error::Result;
-use crate::journal::{Decision, Entry, Journal, known_writer};
-use crate::paths::create_private_dir;
+use crate::journal::{Decision, Entry, Journal};
+use crate::paths::turn;
 use crate::text::normalize;
 use crate::time::now_millis;
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
@@ -76,9 +77,24 @@ pub(crate) enum Receipt {
 pub(crate) struct Store {
     db: Connection,
     journal: Journal,
-    /// None when the decisions are another secretary's, which nothing here
+    /// None when the decisions are another archive's, which nothing here
     /// may add to.
     writer: Option<String>,
+}
+
+/// The random name of an archive. What this computer keeps for one is named
+/// after it, so a folder that was deleted and made anew does not inherit what
+/// the previous one was told.
+fn archive_id(shared: &Path, new_id: &str) -> Result<String> {
+    let file = shared.join("id");
+    match std::fs::read_to_string(&file) {
+        Ok(id) if id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit()) => return Ok(id),
+        Ok(_) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e.into()),
+    }
+    write_atomically(&file, new_id.as_bytes())?;
+    Ok(new_id.to_string())
 }
 
 fn ordered<'a>(a: &'a str, b: &'a str) -> (&'a str, &'a str) {
@@ -86,20 +102,35 @@ fn ordered<'a>(a: &'a str, b: &'a str) -> (&'a str, &'a str) {
 }
 
 impl Store {
-    /// Opens what this computer keeps in `states` and the decisions it shares
-    /// with others through `shared`.
-    pub fn open(states: &Path, shared: &Path, new_writer: &str) -> Result<Self> {
-        create_private_dir(states)?;
+    /// Opens what this computer keeps in `local` for the archive whose
+    /// metadata is in `shared`, and takes in the decisions there. A new
+    /// archive is named `new_id`, and so is a computer that is new to one.
+    pub fn open(local: &Path, shared: &Path, new_id: &str) -> Result<Self> {
         let journal = Journal::open(shared.join("decisions"))?;
-        let store = match known_writer(states, &journal)? {
-            Some(writer) => Self::connect(states, journal, &writer)?,
-            None => Self::begin(states, shared, journal, new_writer)?,
+        let store = {
+            // Commands that start together would each name the archive, and
+            // SQLite fails at once when two of them set up its file.
+            let _turn = turn(&local.join("open.lock"));
+            let db =
+                Connection::open(local.join(format!("{}.sqlite3", archive_id(shared, new_id)?)))?;
+            let store = Self::with(db, journal, None)?;
+            store.db.execute(
+                "INSERT OR IGNORE INTO computer (one, writer) VALUES (1, ?1)",
+                [new_id],
+            )?;
+            let writer = store
+                .db
+                .query_row("SELECT writer FROM computer", [], |row| row.get(0))?;
+            Self {
+                writer: Some(writer),
+                ..store
+            }
         };
         store.take_in()?;
         Ok(store)
     }
 
-    /// Reads the decisions in the archive of another secretary as they are
+    /// Reads the decisions of an archive that is only read as they are
     /// now, and whether all of them could be read. What is concluded from its
     /// files is known to this process alone.
     pub fn follow(shared: &Path) -> Result<(Self, bool)> {
@@ -112,14 +143,11 @@ impl Store {
         Ok((store, whole))
     }
 
-    fn connect(states: &Path, journal: Journal, writer: &str) -> Result<Self> {
-        let db = Connection::open(states.join(format!("{writer}.sqlite3")))?;
-        Self::with(db, journal, Some(writer.to_string()))
-    }
-
     fn with(db: Connection, journal: Journal, writer: Option<String>) -> Result<Self> {
         db.execute_batch(
             "PRAGMA journal_mode = WAL;
+             CREATE TABLE IF NOT EXISTS computer (
+                 one INTEGER PRIMARY KEY, writer TEXT NOT NULL);
              CREATE TABLE IF NOT EXISTS receipts (
                  key TEXT PRIMARY KEY, input TEXT NOT NULL, response TEXT NOT NULL,
                  created INTEGER NOT NULL);
@@ -156,83 +184,6 @@ impl Store {
             journal,
             writer,
         })
-    }
-
-    fn begin(states: &Path, shared: &Path, journal: Journal, writer: &str) -> Result<Self> {
-        // Earlier builds kept one database inside the archive directory,
-        // where synchronizing it could damage it.
-        let earlier = shared.join("archive.sqlite3");
-        let carried = earlier.exists();
-        if carried {
-            let state = states.join(format!("{writer}.sqlite3"));
-            Connection::open(&earlier)?.execute("VACUUM INTO ?1", [state.to_string_lossy()])?;
-        }
-        let store = Self::connect(states, journal, writer)?;
-        let mut entries = Vec::new();
-        if carried {
-            let first = now_millis();
-            for (at, decision) in (first..).zip(store.decisions_in_tables()?) {
-                entries.push(Entry {
-                    at,
-                    by: writer.to_string(),
-                    decision,
-                });
-            }
-        }
-        // Written last: without its journal, a state left by an interrupted
-        // run is ignored and the next run starts over.
-        store.journal.create(writer, &entries)?;
-        if carried {
-            for suffix in ["", "-wal", "-shm"] {
-                let _ = std::fs::remove_file(shared.join(format!("archive.sqlite3{suffix}")));
-            }
-        }
-        Ok(store)
-    }
-
-    fn decisions_in_tables(&self) -> Result<Vec<Decision>> {
-        let mut found = Vec::new();
-        let mut facets = self
-            .db
-            .prepare("SELECT doc, facet, value, mark FROM facets ORDER BY rowid")?;
-        for row in facets.query_map([], |row| {
-            Ok(Decision::Mark {
-                doc: row.get(0)?,
-                facet: row.get(1)?,
-                value: row.get(2)?,
-                mark: row.get(3)?,
-            })
-        })? {
-            found.push(row?);
-        }
-        let mut pairs = self
-            .db
-            .prepare("SELECT a, b, state FROM pairs ORDER BY rowid")?;
-        for row in pairs.query_map([], |row| {
-            Ok(Decision::Pair {
-                a: row.get(0)?,
-                b: row.get(1)?,
-                state: row.get(2)?,
-            })
-        })? {
-            found.push(row?);
-        }
-        for (topic, alias) in self.aliases()? {
-            found.push(Decision::Alias { topic, alias });
-        }
-        for (path, id) in self.path_ids()? {
-            found.push(Decision::Identify { path, id });
-        }
-        let mut retired = self.db.prepare("SELECT id FROM retired ORDER BY rowid")?;
-        for row in retired.query_map([], |row| {
-            Ok(Decision::Retire {
-                id: row.get(0)?,
-                path: None,
-            })
-        })? {
-            found.push(row?);
-        }
-        Ok(found)
     }
 
     /// Takes in the decisions made elsewhere since the last time, and tells

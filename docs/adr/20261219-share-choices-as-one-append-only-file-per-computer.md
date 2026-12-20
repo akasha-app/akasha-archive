@@ -1,6 +1,7 @@
 # Share choices as one append-only file per computer
 
-Status: Accepted
+Status: Superseded by
+[Keep the choices about a document in one file](20261220-keep-the-choices-about-a-document-in-one-file.md)
 
 ## Context
 

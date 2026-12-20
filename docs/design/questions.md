@@ -50,8 +50,8 @@ page, preserve the edit and flag the conflict before regeneration.
 but only once someone asks for them, so an archive nobody browses this way
 gets no extra files. From then on a refresh keeps them current.
 
-**Trade-off.** The default archive sits under the hidden Akasha data
-root, next to Senses and Cortex. That keeps one root to back up and
+**Trade-off.** The default archive sits under the hidden directory of
+Akasha, next to the other components. That keeps one root to back up and
 needs no setup, but a person browsing their documents will not stumble
 on it. Reporting the absolute path on every save, and letting a reader
 choose a visible folder, keeps the files reachable without an Archive

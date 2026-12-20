@@ -22,7 +22,7 @@ struct Tally {
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let installed = Paths::from_env()?;
     let dir = tempfile::tempdir()?;
-    let paths = Paths::new(dir.path().join("data"), dir.path().join("archive"));
+    let paths = Paths::new(dir.path(), dir.path());
     let model = LocalModel::installed(&installed).ok_or("run `install model` first")?;
     let mut archive = Archive::open_with(paths, Some(Box::new(model)))?;
     let mut keys: HashMap<String, String> = HashMap::new();

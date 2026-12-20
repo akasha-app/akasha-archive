@@ -15,23 +15,34 @@ impl Fixture {
     }
 
     pub fn paths_in(dir: &Path) -> Paths {
-        Paths::new(dir.join("data"), dir.join("data").join("archive"))
+        Paths::new(dir.join("akasha"), dir.join("home"))
     }
 
     pub fn root(&self) -> PathBuf {
-        self.dir.path().join("data").join("archive")
+        self.component().join("data")
+    }
+
+    /// The folder of Archive below the directory of Akasha.
+    pub fn component(&self) -> PathBuf {
+        self.dir.path().join("akasha").join("archive")
+    }
+
+    pub fn index(&mut self) -> PathBuf {
+        let status = self.ok("status", json!({}));
+        PathBuf::from(status["index_dir"].as_str().unwrap()).join("index.sqlite3")
     }
 
     pub fn reopen(&mut self) {
         self.archive = Archive::open(Self::paths_in(self.dir.path())).unwrap();
     }
 
-    pub fn lose_index(self) -> Self {
+    pub fn lose_index(mut self) -> Self {
+        let index = self.index();
         let Self { dir, archive } = self;
         // Windows refuses to delete the index while the archive holds it open.
         drop(archive);
         let paths = Self::paths_in(dir.path());
-        std::fs::remove_dir_all(paths.index_dir()).unwrap();
+        std::fs::remove_dir_all(index.parent().unwrap()).unwrap();
         let archive = Archive::open(paths).unwrap();
         Self { dir, archive }
     }

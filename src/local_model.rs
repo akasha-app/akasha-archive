@@ -1,6 +1,7 @@
 use crate::embedder::{Embedder, center};
 use crate::error::{ArchiveError, Result};
 use crate::paths::{Paths, create_private_dir};
+use crate::settings::Settings;
 use crate::text::sha256_hex;
 use ort::environment::Environment;
 use ort::session::Session;
@@ -168,6 +169,7 @@ impl Embedder for LocalModel {
 
 /// Downloads the model, or checks the one that is there.
 pub fn install_model(paths: &Paths) -> Result<&'static str> {
+    Settings::read(paths)?;
     let models = paths.models_dir();
     let installed = models.join(MODEL);
     create_private_dir(&models).map_err(ArchiveError::Install)?;

@@ -4,8 +4,8 @@ Readers search the collection by its text and, once a local model is
 installed, by its meaning. Archive returns original passages and
 references. The caller interprets them.
 
-They can also cover the
-[archives of other secretaries](collection.md#read-the-archive-of-another-secretary).
+They also cover the [references](collection.md#read-references) the person
+named.
 
 ## Search, similar and related
 

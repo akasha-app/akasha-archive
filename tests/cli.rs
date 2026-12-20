@@ -5,8 +5,8 @@ use std::process::{Command, Output, Stdio};
 fn run(data: &std::path::Path, args: &[&str], stdin: &str) -> Output {
     let mut child = Command::new(env!("CARGO_BIN_EXE_akasha-archive"))
         .args(args)
-        .env("AKASHA_DATA", data)
-        .env_remove("AKASHA_ARCHIVE")
+        .env("AKASHA_DIR", data)
+        .env_remove("AKASHA_HOME")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -30,8 +30,8 @@ fn interrupt_save(data: &std::path::Path, request: &Value, written: &std::path::
         std::path::Path::new(status[0]["index_dir"].as_str().unwrap()).join("index.sqlite3");
     let mut child = Command::new(env!("CARGO_BIN_EXE_akasha-archive"))
         .arg("save")
-        .env("AKASHA_DATA", data)
-        .env_remove("AKASHA_ARCHIVE")
+        .env("AKASHA_DIR", data)
+        .env_remove("AKASHA_HOME")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()
@@ -71,7 +71,7 @@ fn installing_the_model_refuses_files_that_are_not_the_expected_ones() {
     let dir = tempfile::tempdir().unwrap();
     let model = dir
         .path()
-        .join("archive-models")
+        .join("archive/cache/models")
         .join("multilingual-e5-small-int8");
     std::fs::create_dir_all(&model).unwrap();
     std::fs::write(model.join("model.onnx"), "not a model").unwrap();
@@ -111,7 +111,7 @@ fn one_request_gets_one_response_line_and_exit_zero() {
     let responses = lines(&output);
     assert_eq!(responses.len(), 1);
     assert_eq!(responses[0]["relative_path"], "Inbox/Note.md");
-    assert!(dir.path().join("archive/Inbox/Note.md").exists());
+    assert!(dir.path().join("archive/data/Inbox/Note.md").exists());
 }
 
 #[test]
@@ -162,14 +162,35 @@ fn errors_never_echo_document_text() {
 }
 
 #[test]
-fn a_relative_data_root_fails() {
+fn an_empty_or_relative_akasha_dir_is_an_error_and_no_fallback() {
+    for value in ["", "relative/path"] {
+        let output = run(std::path::Path::new(value), &["status"], "");
+        assert!(!output.status.success());
+        assert_eq!(lines(&output)[0]["error"]["code"], "invalid_configuration");
+    }
+}
+
+#[test]
+fn the_folder_lies_in_the_home_directory_akasha_hands_over_unless_one_is_set() {
+    let dir = tempfile::tempdir().unwrap();
+    let notes = dir.path().join("notes");
+    std::fs::create_dir(&notes).unwrap();
+    let folder = dir.path().join(".local/share/akasha/archive");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("config.toml"), "data = \"~/notes\"\n").unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_akasha-archive"))
         .arg("status")
-        .env("AKASHA_DATA", "relative/path")
+        .env_remove("AKASHA_DIR")
+        .env("AKASHA_HOME", dir.path())
+        .env("HOME", dir.path().join("empty"))
         .stdin(Stdio::null())
         .output()
         .unwrap();
-    assert!(!output.status.success());
+    assert_eq!(
+        lines(&output)[0]["archive_dir"],
+        notes.to_str().unwrap(),
+        "{output:?}"
+    );
 }
 
 #[test]
@@ -205,8 +226,8 @@ fn a_response_arrives_before_stdin_closes() {
     let dir = tempfile::tempdir().unwrap();
     let mut child = Command::new(env!("CARGO_BIN_EXE_akasha-archive"))
         .arg("status")
-        .env("AKASHA_DATA", dir.path())
-        .env_remove("AKASHA_ARCHIVE")
+        .env("AKASHA_DIR", dir.path())
+        .env_remove("AKASHA_HOME")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()
@@ -227,7 +248,7 @@ fn a_response_arrives_before_stdin_closes() {
 #[test]
 fn repeating_an_interrupted_save_returns_the_document_it_wrote_without_a_copy() {
     let dir = tempfile::tempdir().unwrap();
-    let inbox = dir.path().join("archive/Inbox");
+    let inbox = dir.path().join("archive/data/Inbox");
     let request = json!({ "key": "k", "text": "# Note\n\nBody.\n", "tags": ["frost"] });
     interrupt_save(dir.path(), &request, &inbox.join("Note.md"));
     let again = lines(&run(dir.path(), &["save"], &request.to_string()));
@@ -243,7 +264,7 @@ fn repeating_an_interrupted_save_returns_the_document_it_wrote_without_a_copy() 
 #[test]
 fn an_interrupted_save_is_found_where_it_was_moved_and_keeps_its_key() {
     let dir = tempfile::tempdir().unwrap();
-    let archive = dir.path().join("archive");
+    let archive = dir.path().join("archive/data");
     let request = json!({ "key": "k", "text": "# Note\n\nBody.\n" });
     interrupt_save(dir.path(), &request, &archive.join("Inbox/Note.md"));
     std::fs::rename(archive.join("Inbox/Note.md"), archive.join("Moved.md")).unwrap();
@@ -260,7 +281,7 @@ fn an_interrupted_save_is_found_where_it_was_moved_and_keeps_its_key() {
 fn an_interrupted_save_is_not_written_again_while_its_document_cannot_be_read() {
     use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().unwrap();
-    let inbox = dir.path().join("archive/Inbox");
+    let inbox = dir.path().join("archive/data/Inbox");
     let note = inbox.join("Note.md");
     let request = json!({ "key": "k", "text": "# Note\n\nBody.\n" });
     interrupt_save(dir.path(), &request, &note);
@@ -279,7 +300,7 @@ fn an_interrupted_save_is_not_written_again_while_its_document_cannot_be_read() 
 fn another_operation_cannot_take_the_key_of_an_interrupted_save() {
     let dir = tempfile::tempdir().unwrap();
     let request = json!({ "key": "k", "text": "# Note\n\nBody.\n" });
-    let note = dir.path().join("archive/Inbox/Note.md");
+    let note = dir.path().join("archive/data/Inbox/Note.md");
     interrupt_save(dir.path(), &request, &note);
     let other = json!({
         "key": "k",

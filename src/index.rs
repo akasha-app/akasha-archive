@@ -1,6 +1,6 @@
 use crate::embedder::is_japanese;
 use crate::error::Result;
-use crate::paths::create_private_dir;
+use crate::paths::{create_private_dir, turn};
 use crate::text::{self, normalize};
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use std::fs::File;
@@ -158,7 +158,7 @@ impl Index {
         Ok(())
     }
 
-    /// The records hold everything the index does, so an index with another
+    /// The documents hold everything the index does, so an index with another
     /// layout is dropped and the next scan fills a new one.
     fn lay_out(db: &Connection) -> Result<()> {
         db.execute_batch(&format!(
@@ -198,12 +198,9 @@ impl Index {
 
     /// Waits until no other command scans for this index, and keeps others
     /// waiting until the file is dropped. Without turns, commands that start
-    /// together each fill a new index and time out on the database. None
-    /// where the file system has no locks.
+    /// together each fill a new index and time out on the database.
     pub fn turn(&self) -> Option<File> {
-        let file = File::create(&self.turns).ok()?;
-        file.lock().ok()?;
-        Some(file)
+        turn(&self.turns)
     }
 
     pub fn last_scan(&self) -> Result<Option<i64>> {

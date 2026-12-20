@@ -1,4 +1,4 @@
-//! A secretary reads the archive of another one and never changes it.
+//! An archive that is named as a reference is read and never changed.
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::fs;
@@ -6,41 +6,49 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-/// One secretary: a data root and an archive of its own.
+/// One secretary: a directory of Akasha and an archive that lies elsewhere.
 struct Secretary {
-    data: PathBuf,
+    akasha: PathBuf,
     archive: PathBuf,
 }
 
 impl Secretary {
     fn in_dir(dir: &Path, name: &str) -> Self {
-        Self {
-            data: dir.join(name),
+        let secretary = Self {
+            akasha: dir.join(name),
             archive: dir.join("shared").join(name),
-        }
+        };
+        fs::create_dir_all(&secretary.archive).unwrap();
+        secretary.reads(&[]);
+        secretary
     }
 
-    fn stream(&self, args: &[&str], input: &str) -> Vec<Value> {
+    fn component(&self) -> PathBuf {
+        self.akasha.join("archive")
+    }
+
+    fn reads(&self, references: &[(&str, &Path)]) {
+        let mut settings = format!("data = '{}'\n[references]\n", self.archive.display());
+        for (name, folder) in references {
+            settings += &format!("{name} = '{}'\n", folder.display());
+        }
+        fs::create_dir_all(self.component()).unwrap();
+        fs::write(self.component().join("config.toml"), settings).unwrap();
+    }
+
+    fn ask(&self, op: &str, request: Value) -> Value {
         let mut child = Command::new(env!("CARGO_BIN_EXE_akasha-archive"))
-            .args(args)
-            .env("AKASHA_DATA", &self.data)
-            .env("AKASHA_ARCHIVE", &self.archive)
+            .arg(op)
+            .env("AKASHA_DIR", &self.akasha)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
             .unwrap();
         // A command that fails at once does not read its input.
-        let _ = child.stdin.take().unwrap().write_all(input.as_bytes());
-        let output = child.wait_with_output().unwrap();
-        String::from_utf8(output.stdout)
-            .unwrap()
-            .lines()
-            .map(|line| serde_json::from_str(line).unwrap())
-            .collect()
-    }
-
-    fn ask(&self, op: &str, request: Value) -> Value {
-        self.stream(&[op], &request.to_string())[0].clone()
+        let mut stdin = child.stdin.take().unwrap();
+        let _ = stdin.write_all(request.to_string().as_bytes());
+        drop(stdin);
+        serde_json::from_slice(&child.wait_with_output().unwrap().stdout).unwrap()
     }
 
     fn ok(&self, op: &str, request: Value) -> Value {
@@ -63,11 +71,6 @@ impl Secretary {
             .unwrap()
             .to_string()
     }
-
-    fn reads(&self, settings: Value) {
-        fs::create_dir_all(&self.data).unwrap();
-        fs::write(self.data.join("records.json"), settings.to_string()).unwrap();
-    }
 }
 
 /// `work`, which may read the archive of `home`.
@@ -82,12 +85,8 @@ fn pair() -> Pair {
     let home = Secretary::in_dir(dir.path(), "home");
     let work = Secretary::in_dir(dir.path(), "work");
     home.ok("status", json!({}));
-    work.reads(one_record(&home.archive));
+    work.reads(&[("home", &home.archive)]);
     Pair { dir, home, work }
-}
-
-fn one_record(folder: &Path) -> Value {
-    json!({ "version": 1, "name": "work", "read": { "home": { "archive": folder } } })
 }
 
 /// The record, if any, and the path of every entry.
@@ -152,7 +151,7 @@ fn search_ranks_the_documents_of_both_archives_in_one_list() {
         ["home:Frost.md", "Same.md", "home:Same.md"]
     );
     assert_eq!(answer["more"], false);
-    assert!(answer.get("unreadable_records").is_none());
+    assert!(answer.get("unreadable").is_none());
     let first = p.work.ok("search", json!({ "query": "frost", "limit": 2 }));
     assert_eq!(paths(&first["results"]), ["home:Frost.md", "Same.md"]);
     let rest = json!({ "query": "frost", "limit": 2, "cursor": first["cursor"] });
@@ -195,66 +194,26 @@ fn a_search_without_words_lists_every_document_and_applies_its_filters_to_all() 
 }
 
 #[test]
-fn a_request_can_be_restricted_to_one_record() {
+fn a_reference_from_a_result_leads_to_the_document_where_it_is() {
     let p = pair();
-    p.home.save("Frost.md", "# Frost\n\nAt home.\n");
-    p.work.save("Frost.md", "# Frost\n\nAt work.\n");
-    let search = |record: &str| found(&p.work, json!({ "query": "frost", "record": record }));
-    assert_eq!(search("home"), ["home:Frost.md"]);
-    assert_eq!(search("work"), ["Frost.md"]);
-    let by_option = |args: &[&str], request: &str| p.work.stream(args, request)[0].clone();
-    let option = ["search", "--record", "home"];
-    let answer = by_option(&option, r#"{"query": "frost"}"#);
-    assert_eq!(paths(&answer["results"]), ["home:Frost.md"]);
-    let answer = by_option(&option, r#"{"query": "frost", "record": "work"}"#);
-    assert_eq!(paths(&answer["results"]), ["Frost.md"]);
-    assert_eq!(paths(&by_option(&option, "")["results"]), ["home:Frost.md"]);
-    for (op, request) in [
-        ("search", json!({ "record": "studio" })),
-        ("similar", json!({ "quote": "frost", "record": "studio" })),
-        ("read", json!({ "path": "Frost.md", "record": "studio" })),
-        ("related", json!({ "path": "Frost.md", "record": "studio" })),
-        ("vocabulary", json!({ "record": "studio" })),
-        ("status", json!({ "record": "studio" })),
-        ("embed", json!({ "record": "studio" })),
-    ] {
-        assert_eq!(p.work.code(op, request), "unknown_record", "{op}");
-    }
-}
-
-#[test]
-fn a_cited_document_is_read_where_it_is() {
-    let p = pair();
-    let reference = p.home.save("Lamp.md", "# Lamp\n\nUse a dim red lamp.\n");
-    let cited = format!("home/archive:{reference}");
-    let expected = p.home.ok("read", json!({ "reference": reference }));
+    let theirs = p.home.save("Lamp.md", "# Lamp\n\nUse a dim red lamp.\n");
+    let answer = p.work.ok("search", json!({ "query": "lamp" }));
+    let reference = &answer["results"][0]["reference"];
+    assert_eq!(*reference, format!("home/{theirs}"));
+    let mut read = p.work.ok("read", json!({ "reference": reference }));
+    let mut expected = p.home.ok("read", json!({ "reference": theirs }));
+    expected["record"] = json!("home");
+    expected["reference"] = reference.clone();
+    assert_eq!(read, expected);
+    read = p.work.ok("related", json!({ "reference": reference }));
+    assert_eq!(read["reference"], *reference);
     for request in [
-        json!({ "reference": cited }),
-        json!({ "reference": reference, "record": "home" }),
-        json!({ "reference": cited, "record": "home" }),
-        json!({ "path": "Lamp.md", "record": "home" }),
-    ] {
-        let mut answer = p.work.ok("read", request);
-        assert_eq!(
-            answer.as_object_mut().unwrap().remove("record"),
-            Some(json!("home"))
-        );
-        assert_eq!(answer, expected);
-    }
-    for request in [
-        json!({ "reference": reference }),
+        json!({ "reference": theirs }),
         json!({ "path": "Lamp.md" }),
-        json!({ "reference": cited, "record": "work" }),
+        json!({ "reference": format!("studio/{theirs}") }),
     ] {
         assert_eq!(p.work.code("read", request), "unknown_reference");
     }
-    let own = p.work.save("Own.md", "# Own\n");
-    let answer = p.work.ok(
-        "read",
-        json!({ "reference": format!("work/archive:{own}") }),
-    );
-    assert_eq!(answer["reference"], json!(own));
-    assert!(answer.get("record").is_none());
 }
 
 #[test]
@@ -275,8 +234,11 @@ fn a_reference_follows_what_became_of_the_document_in_the_other_archive() {
         "remove",
         json!({ "reference": gone, "version": version(&gone) }),
     );
-    let read = |id: &str| json!({ "reference": format!("home/archive:{id}") });
-    assert_eq!(p.work.ok("read", read(&merged))["reference"], json!(kept));
+    let read = |id: &str| json!({ "reference": format!("home/{id}") });
+    assert_eq!(
+        p.work.ok("read", read(&merged))["reference"],
+        format!("home/{kept}")
+    );
     assert_eq!(p.work.code("read", read(&gone)), "trashed");
     home.ok("purge", json!({ "references": [gone] }));
     assert_eq!(p.work.code("read", read(&gone)), "removed");
@@ -301,18 +263,10 @@ fn similar_compares_a_document_with_both_archives() {
         similar(json!({ "reference": own })),
         ["home:Lamp copy.md", "home:Lamp.md"]
     );
-    let cited = format!("home/archive:{reference}");
+    let cited = format!("home/{reference}");
     assert_eq!(
         similar(json!({ "reference": cited })),
         ["Own lamp.md", "home:Lamp copy.md"]
-    );
-    assert_eq!(
-        similar(json!({ "reference": cited, "record": "work" })),
-        ["Own lamp.md"]
-    );
-    assert_eq!(
-        similar(json!({ "reference": reference, "record": "home" })),
-        ["home:Lamp copy.md"]
     );
     let quote = json!({ "quote": "keep your eyes adjusted to the dark", "reference": cited });
     assert_eq!(similar(quote), ["Own lamp.md", "home:Lamp copy.md"]);
@@ -328,10 +282,9 @@ fn relations_stay_within_the_archive_they_start_from() {
     );
     p.home.save("Night.md", &format!("{front}# Night\n"));
     p.work.save("Night.md", &format!("{front}# Night\n"));
-    let related = p.work.ok(
-        "related",
-        json!({ "reference": format!("home/archive:{guide}") }),
-    );
+    let related = p
+        .work
+        .ok("related", json!({ "reference": format!("home/{guide}") }));
     assert_eq!(related["record"], "home");
     assert_eq!(paths(&related["links"]), ["home:Night.md"]);
     assert_eq!(related["unresolved"], json!(["[[Nowhere]]"]));
@@ -367,7 +320,7 @@ fn choices_made_in_the_other_archive_count_there_and_only_there() {
         })
     );
     assert_eq!(
-        p.work.ok("vocabulary", json!({ "record": "home" }))["tags"],
+        p.work.ok("vocabulary", json!({ "prefix": "fr" }))["tags"],
         json!([{ "name": "frost", "record": "home" }])
     );
     // What was filed here does not take over a topic from there.
@@ -376,7 +329,7 @@ fn choices_made_in_the_other_archive_count_there_and_only_there() {
 }
 
 #[test]
-fn status_tells_about_each_record() {
+fn status_tells_about_each_reference() {
     let p = pair();
     p.home.save("One.md", "# One\n");
     let status = p.work.ok("status", json!({}));
@@ -386,14 +339,7 @@ fn status_tells_about_each_record() {
     assert_eq!(home["documents"], 1);
     assert_eq!(home["archive_dir"], p.home.archive.to_str().unwrap());
     let index = Path::new(home["index_dir"].as_str().unwrap());
-    assert!(index.starts_with(&p.work.data));
-    let only = p.work.ok("status", json!({ "record": "home" }));
-    for field in ["record", "documents", "archive_dir", "index_dir"] {
-        assert_eq!(only[field], home[field]);
-    }
-    let own = p.work.ok("status", json!({ "record": "work" }));
-    assert_eq!(own["documents"], 0);
-    assert!(own.get("records").is_none());
+    assert!(index.starts_with(p.work.component().join("cache")));
 }
 
 #[cfg(unix)]
@@ -420,7 +366,7 @@ fn an_archive_without_write_permission_is_read_and_left_as_it_was() {
         fs::set_permissions(home, fs::Permissions::from_mode(bits)).unwrap();
     };
     mode(0o555);
-    let cited = format!("home/archive:{reference}");
+    let cited = format!("home/{reference}");
     let lookups = [
         ("search", json!({ "query": "red" })),
         ("similar", json!({ "reference": cited })),
@@ -441,7 +387,8 @@ fn an_archive_without_write_permission_is_read_and_left_as_it_was() {
     mode(0o755);
     for ((op, _), answer) in lookups.iter().zip(&answers) {
         assert!(answer.get("error").is_none(), "{op}: {answer}");
-        assert!(answer.get("unreadable_records").is_none(), "{op}: {answer}");
+        let unreadable = answer["unreadable"].as_array();
+        assert!(unreadable.is_none_or(Vec::is_empty), "{op}: {answer}");
     }
     let all = ["home:Lamp.md", "home:Later.md", "home:Moved.md"];
     assert_eq!(paths(&answers[0]["results"]), all);
@@ -470,28 +417,23 @@ fn a_file_changed_in_the_other_archive_is_found_by_its_new_text_and_not_repaired
         ["home:Light/Lantern.md"]
     );
     assert_eq!(found(&p.work, json!({ "query": "red" })), [""; 0]);
-    let read = p.work.ok(
-        "read",
-        json!({ "reference": format!("home/archive:{reference}") }),
-    );
+    let read = p
+        .work
+        .ok("read", json!({ "reference": format!("home/{reference}") }));
     assert_eq!(read["relative_path"], "Light/Lantern.md");
     assert_eq!(files(home), before);
 }
 
 #[test]
-fn a_change_that_names_another_record_is_refused() {
+fn a_change_that_names_a_document_of_a_reference_is_refused() {
     let p = pair();
     let theirs = p.home.save("Lamp.md", "# Lamp\n\nA dim red lamp.\n");
     let own = p.work.save("Own.md", "# Own\n\nText.\n");
-    let cited = format!("home/archive:{theirs}");
+    let cited = format!("home/{theirs}");
     let version = p.home.ok("read", json!({ "reference": theirs }))["version"].clone();
     let before = files(&p.home.archive);
     let mine = files(&p.work.archive);
     for (op, request) in [
-        (
-            "save",
-            json!({ "key": "a", "text": "# A\n", "record": "home" }),
-        ),
         (
             "save",
             json!({ "key": "a", "text": "# A\n", "related": [cited] }),
@@ -499,10 +441,6 @@ fn a_change_that_names_another_record_is_refused() {
         (
             "revise",
             json!({ "reference": cited, "version": version, "text": "# X\n" }),
-        ),
-        (
-            "revise",
-            json!({ "path": "Lamp.md", "record": "home", "version": version, "text": "# X\n" }),
         ),
         (
             "classify",
@@ -534,7 +472,7 @@ fn a_change_that_names_another_record_is_refused() {
         ),
         (
             "merge",
-            json!({ "reference": own, "sources": [{ "path": "Lamp.md", "record": "home" }] }),
+            json!({ "reference": cited, "sources": [{ "reference": own }] }),
         ),
         (
             "split",
@@ -543,26 +481,20 @@ fn a_change_that_names_another_record_is_refused() {
         ),
         ("restore", json!({ "reference": cited })),
         ("purge", json!({ "references": [cited] })),
-        ("trash", json!({ "record": "home" })),
-        ("propose", json!({ "record": "home" })),
-        ("refresh", json!({ "record": "home" })),
-        ("browse", json!({ "record": "home" })),
-        (
-            "save",
-            json!({ "key": "a", "text": "# A\n", "record": "studio" }),
-        ),
     ] {
+        let error = &p.work.ask(op, request.clone())["error"];
+        assert_eq!(error["code"], "foreign_record", "{op} {request}");
         assert_eq!(
-            p.work.code(op, request.clone()),
-            "foreign_record",
-            "{op} {request}"
+            error["message"],
+            "the document belongs to a reference, which is only read; \
+             save a document of your own instead"
         );
     }
     assert_eq!(files(&p.home.archive), before);
     assert_eq!(files(&p.work.archive), mine);
     p.work.ok(
         "save",
-        json!({ "key": "a", "text": "# A\n\nSee home/archive:x.\n", "record": "work" }),
+        json!({ "key": "a", "text": format!("# A\n\nSee {cited}.\n") }),
     );
 }
 
@@ -582,9 +514,12 @@ fn nothing_of_the_other_archive_reaches_the_own_one() {
     p.work.ok("browse", json!({}));
     p.work.ok("propose", json!({}));
     assert!(!holds(&p.work.archive, "Frostbloom"));
-    assert!(!holds(&p.work.data.join("archive-index"), "Frostbloom"));
-    assert!(!holds(&p.work.data.join("archive-state"), "Frostbloom"));
-    assert!(holds(&p.work.data, "Frostbloom"));
+    assert!(!holds(
+        &p.work.component().join("cache/index"),
+        "Frostbloom"
+    ));
+    assert!(!holds(&p.work.component().join("local"), "Frostbloom"));
+    assert!(holds(&p.work.component(), "Frostbloom"));
     assert!(!holds(&p.home.archive, "No flowers"));
 }
 
@@ -597,68 +532,89 @@ fn a_document_removed_in_the_other_archive_leaves_no_trace_here() {
         .save("Hunter2 code.md", &format!("# Hunter2 code\n\n{texts}\n"));
     p.home.save("Door.md", "# Door\n\nThe door has a code.\n");
     assert_eq!(found(&p.work, json!({})).len(), 2);
-    assert!(holds(&p.work.data, "hunter2"));
+    assert!(holds(&p.work.component(), "hunter2"));
     let version = p.home.ok("read", json!({ "reference": leak }))["version"].clone();
     p.home
         .ok("remove", json!({ "reference": leak, "version": version }));
     p.home.ok("purge", json!({ "references": [leak] }));
     assert_eq!(found(&p.work, json!({})), ["home:Door.md"]);
     for text in ["hunter2", "Hunter2", "door is green"] {
-        assert!(!holds(&p.work.data, text), "{text}");
+        assert!(!holds(&p.work.component(), text), "{text}");
     }
 }
 
 #[test]
-fn an_archive_that_cannot_be_read_is_named_and_the_rest_is_answered() {
+fn a_reference_that_is_away_is_passed_over_until_it_is_back() {
     let p = pair();
     let reference = p.home.save("Frost.md", "# Frost\n\nAt home.\n");
     p.work.save("Frost.md", "# Frost\n\nAt work.\n");
-    let search = json!({ "query": "frost" });
-    assert_eq!(
-        found(&p.work, search.clone()),
-        ["Frost.md", "home:Frost.md"]
-    );
     let away = p.dir.path().join("away");
     fs::rename(&p.home.archive, &away).unwrap();
+    for (op, request) in [
+        ("search", json!({ "query": "frost" })),
+        ("similar", json!({ "path": "Frost.md" })),
+        ("vocabulary", json!({})),
+        ("status", json!({})),
+    ] {
+        let answer = p.work.ok(op, request);
+        assert!(answer.get("unreadable").is_none(), "{op}: {answer}");
+        assert!(!answer.to_string().contains("\"home"), "{op}: {answer}");
+    }
+    let cited = json!({ "reference": format!("home/{reference}") });
+    assert_eq!(p.work.code("read", cited.clone()), "unreadable");
+    assert_eq!(p.work.code("remove", cited), "foreign_record");
+    assert!(!p.home.archive.exists());
+    fs::rename(&away, &p.home.archive).unwrap();
+    assert_eq!(
+        found(&p.work, json!({ "query": "frost" })),
+        ["Frost.md", "home:Frost.md"]
+    );
+}
+
+#[test]
+fn a_folder_without_an_archive_is_an_empty_reference() {
+    let p = pair();
+    p.work.save("Own.md", "# Own\n");
+    let empty = p.dir.path().join("empty");
+    fs::create_dir(&empty).unwrap();
+    p.work.reads(&[("home", &empty)]);
+    let answer = p.work.ok("search", json!({}));
+    assert_eq!(paths(&answer["results"]), ["Own.md"]);
+    assert!(answer.get("unreadable").is_none());
+    assert_eq!(files(&empty).len(), 0);
+}
+
+#[test]
+fn a_reference_that_is_there_and_cannot_be_read_is_named() {
+    let p = pair();
+    let reference = p.home.save("Frost.md", "# Frost\n\nAt home.\n");
+    p.work.save("Frost.md", "# Frost\n\nAt work.\n");
     let check = || {
-        let answer = p.work.ok("search", search.clone());
+        let answer = p.work.ok("search", json!({ "query": "frost" }));
         assert_eq!(paths(&answer["results"]), ["Frost.md"]);
-        assert_eq!(answer["unreadable_records"], json!(["home"]));
+        assert_eq!(answer["unreadable"], json!(["home"]));
         for (op, request) in [
             ("similar", json!({ "path": "Frost.md" })),
             ("vocabulary", json!({})),
             ("status", json!({})),
         ] {
             let answer = p.work.ok(op, request);
-            assert_eq!(answer["unreadable_records"], json!(["home"]), "{op}");
+            assert_eq!(answer["unreadable"], json!(["home"]), "{op}");
         }
-        let own = p.work.ok("search", json!({ "record": "work" }));
-        assert!(own.get("unreadable_records").is_none());
-        for (op, request) in [
-            ("search", json!({ "record": "home" })),
-            ("status", json!({ "record": "home" })),
-            (
-                "read",
-                json!({ "reference": format!("home/archive:{reference}") }),
-            ),
-        ] {
-            assert_eq!(p.work.code(op, request), "unreadable_record", "{op}");
-        }
+        let cited = json!({ "reference": format!("home/{reference}") });
+        assert_eq!(p.work.code("read", cited), "unreadable");
+        let own = p.work.ok("read", json!({ "path": "Frost.md" }));
+        assert!(own.get("unreadable").is_none());
     };
-    check();
-    assert!(!p.home.archive.exists());
-    // A folder no archive was ever kept in is the wrong one.
-    fs::create_dir(&p.home.archive).unwrap();
-    check();
-    assert_eq!(files(&p.home.archive).len(), 0);
-    fs::remove_dir(&p.home.archive).unwrap();
-    fs::rename(&away, &p.home.archive).unwrap();
     // Rules that cannot be read could change what every filter finds.
     let rules = p.home.archive.join(".akasha/rules.json");
     fs::write(&rules, "{").unwrap();
     check();
     fs::remove_file(&rules).unwrap();
-    assert_eq!(found(&p.work, search), ["Frost.md", "home:Frost.md"]);
+    let file = p.dir.path().join("file");
+    fs::write(&file, "").unwrap();
+    p.work.reads(&[("home", &file)]);
+    check();
 }
 
 #[cfg(unix)]
@@ -671,17 +627,12 @@ fn an_archive_read_in_part_answers_and_is_named_as_incomplete() {
     let shut = p.home.archive.join("Shut");
     fs::set_permissions(&shut, fs::Permissions::from_mode(0o000)).unwrap();
     let all = p.work.ok("search", json!({}));
-    let home = p.work.ok("search", json!({ "record": "home" }));
-    let reference = home["results"][0]["reference"].clone();
-    let open = p
-        .work
-        .ok("read", json!({ "record": "home", "reference": reference }));
+    let reference = all["results"][0]["reference"].clone();
+    let open = p.work.ok("read", json!({ "reference": reference }));
     fs::set_permissions(&shut, fs::Permissions::from_mode(0o755)).unwrap();
-    assert_eq!(open["unreadable_records"], json!(["home"]));
-    for answer in [all, home] {
-        assert_eq!(paths(&answer["results"]), ["home:Open.md"]);
-        assert_eq!(answer["unreadable_records"], json!(["home"]));
-    }
+    assert_eq!(open["unreadable"], json!(["home"]));
+    assert_eq!(paths(&all["results"]), ["home:Open.md"]);
+    assert_eq!(all["unreadable"], json!(["home"]));
 }
 
 #[test]
@@ -701,138 +652,47 @@ fn decisions_that_have_not_arrived_whole_are_named_as_missing() {
     fs::write(journal, &text[..text.len() - 1]).unwrap();
     let search = json!({ "tags": ["cold"] });
     let answer = p.work.ok("search", search.clone());
-    assert_eq!(answer["unreadable_records"], json!(["home"]));
+    assert_eq!(answer["unreadable"], json!(["home"]));
     fs::write(journal, &text).unwrap();
     let answer = p.work.ok("search", search);
     assert_eq!(paths(&answer["results"]), ["home:Frost.md"]);
-    assert!(answer.get("unreadable_records").is_none());
+    assert!(answer.get("unreadable").is_none());
 }
 
 #[test]
-fn the_index_goes_when_the_record_or_its_folder_is_no_longer_named() {
+fn the_index_goes_when_the_reference_is_gone_or_names_another_folder() {
     let p = pair();
     p.home.save("Frostbloom.md", "# Frostbloom\n");
     assert_eq!(found(&p.work, json!({})), ["home:Frostbloom.md"]);
-    assert!(holds(&p.work.data, "Frostbloom"));
+    assert!(holds(&p.work.component(), "Frostbloom"));
     let studio = Secretary::in_dir(p.dir.path(), "studio");
     studio.save("Reed.md", "# Reedbed\n");
-    p.work.reads(one_record(&studio.archive));
+    p.work.reads(&[("home", &studio.archive)]);
     p.work.ok("save", json!({ "key": "k", "text": "# Own\n" }));
-    assert!(!holds(&p.work.data, "Frostbloom"));
-    assert_eq!(
-        found(&p.work, json!({ "record": "home" })),
-        ["home:Reed.md"]
-    );
-    assert!(holds(&p.work.data, "Reedbed"));
-    fs::remove_file(p.work.data.join("records.json")).unwrap();
+    assert!(!holds(&p.work.component(), "Frostbloom"));
+    assert_eq!(found(&p.work, json!({})), ["Inbox/Own.md", "home:Reed.md"]);
+    assert!(holds(&p.work.component(), "Reedbed"));
+    p.work.reads(&[]);
     assert_eq!(found(&p.work, json!({})), ["Inbox/Own.md"]);
-    assert!(!holds(&p.work.data, "Reedbed"));
+    assert!(!holds(&p.work.component(), "Reedbed"));
 }
 
 #[test]
-fn an_archive_that_meets_the_indexes_of_others_is_refused_and_left_alone() {
-    for place in ["archive-records", "archive-records/mine/deep", "."] {
-        let dir = tempfile::tempdir().unwrap();
-        let data = dir.path().join("work");
-        let archive = data.join(place);
-        let indexed = data.join("archive-records").join("a".repeat(64));
-        fs::create_dir_all(&indexed).unwrap();
-        fs::create_dir_all(&archive).unwrap();
-        fs::write(indexed.join("Frost.md"), "# Frost\n").unwrap();
-        let work = Secretary { data, archive };
-        assert_eq!(work.code("search", json!({})), "invalid_configuration");
-        assert!(indexed.join("Frost.md").exists());
-    }
-}
-
-#[test]
-fn settings_without_another_archive_name_no_record_here() {
+fn settings_that_cannot_be_used_stop_every_command_before_it_writes() {
     let p = pair();
-    p.work.save("Own.md", "# Own\n");
-    let memories = p.dir.path().join("shared/memories");
-    for settings in [
-        json!({ "version": 1, "name": "work" }),
-        json!({ "version": 1, "name": "work", "read": { "home": { "cortex": memories } } }),
+    p.work.reads(&[("home", &p.work.archive)]);
+    let before = files(&p.work.akasha);
+    for (op, request) in [
+        ("search", json!({})),
+        ("save", json!({ "key": "k", "text": "# X\n" })),
+        ("status", json!({})),
     ] {
-        p.work.reads(settings);
-        let answer = p.work.ok("search", json!({}));
-        assert_eq!(paths(&answer["results"]), ["Own.md"]);
-        assert!(answer.get("unreadable_records").is_none());
-        assert_eq!(
-            p.work.code("search", json!({ "record": "home" })),
-            "unknown_record"
-        );
-        assert_eq!(
-            p.work
-                .code("remove", json!({ "path": "Own.md", "record": "home" })),
-            "foreign_record"
-        );
+        let answer = p.work.ask(op, request);
+        assert_eq!(answer["error"]["code"], "invalid_configuration", "{op}");
+        assert!(!answer.to_string().contains("shared"), "{answer}");
     }
-}
-
-#[test]
-fn settings_that_cannot_be_used_stop_every_command() {
-    let p = pair();
-    let folder = &p.home.archive;
-    let own = &p.work.archive;
-    let shared = p.dir.path().join("shared");
-    let read = |read: Value| json!({ "version": 1, "name": "work", "read": read });
-    let at = |folder: &Path| read(json!({ "home": { "archive": folder } }));
-    for settings in [
-        json!([]),
-        json!({ "version": 2 }),
-        json!({ "name": "work" }),
-        json!({ "version": 1 }),
-        read(json!({ "home": {} })),
-        json!({ "version": 1, "write": {} }),
-        json!({ "version": 1, "name": "wo/rk" }),
-        json!({ "version": 1, "name": " " }),
-        read(json!({ "home": { "archive": "shared" } })),
-        read(json!({ "home": { "cortex": "shared" } })),
-        read(json!({ "home": { "archive": folder, "tasks": "/x" } })),
-        read(json!({ "ho/me": { "archive": folder } })),
-        read(json!({ "ho:me": { "archive": folder } })),
-        read(json!({ "": { "archive": folder } })),
-        read(json!({ "work": { "archive": folder } })),
-        at(own),
-        at(&own.join(".")),
-        at(&shared.join("absent/../work")),
-        at(&own.join("Topics")),
-        at(&shared),
-        read(json!({ "home": { "cortex": shared } })),
-        at(&p.work.data),
-        at(&p.work.data.join("archive-records/x")),
-    ] {
-        p.work.reads(settings.clone());
-        for (op, request) in [
-            ("search", json!({})),
-            ("save", json!({ "key": "k", "text": "# X\n" })),
-            ("status", json!({})),
-        ] {
-            let answer = p.work.ask(op, request);
-            assert_eq!(
-                answer["error"]["code"], "invalid_configuration",
-                "{settings}: {answer}"
-            );
-            assert!(!answer.to_string().contains("shared"), "{answer}");
-        }
-        // Refused before anything is written where another archive may be.
-        assert!(!own.exists(), "{settings}");
-    }
-    fs::write(p.work.data.join("records.json"), "{").unwrap();
-    assert_eq!(p.work.code("search", json!({})), "invalid_configuration");
-}
-
-#[cfg(unix)]
-#[test]
-fn a_link_to_the_own_archive_is_recognized_among_the_settings() {
-    let p = pair();
-    fs::remove_file(p.work.data.join("records.json")).unwrap();
-    p.work.save("Own.md", "# Own\n");
-    let link = p.dir.path().join("link");
-    std::os::unix::fs::symlink(&p.work.archive, &link).unwrap();
-    p.work.reads(one_record(&link));
-    assert_eq!(p.work.code("search", json!({})), "invalid_configuration");
+    assert_eq!(files(&p.work.akasha), before);
+    assert_eq!(files(&p.work.archive).len(), 0);
 }
 
 #[test]

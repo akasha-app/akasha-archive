@@ -75,33 +75,34 @@ like any other.
 
 ## Where the archive lives
 
-One archive directory holds the records and everything that must
-survive with them: editorial choices, document identities, local rules
-the topics, tags and relationships callers supplied, and the trash. Search indexes
-and what serves only one computer live outside it, under the absolute
-directory named by `AKASHA_DATA` (default `~/.local/share/akasha`),
-which other Akasha tools share. That directory stays on one computer.
+One archive directory holds the documents and everything that must
+survive with them: editorial choices, document identities, local rules,
+the topics, tags and relationships callers supplied, and the trash.
 
-The archive directory defaults to `archive/` under that same root. A
-reader can choose any other directory, such as a visible folder among
-their documents. Every save reports the absolute path of the file it
-wrote.
+Archive keeps its own things in `archive/` below the directory of Akasha,
+in the folders every component has. `data/` is the archive directory unless
+the person names another one in `archive/config.toml`, such as a visible
+folder among their documents. `cache/` holds the search indexes and the
+embedding model and can be deleted at any time. `local/` holds what serves
+this computer alone. Where that directory is, what the settings look like and
+which are refused is in [folders and settings](https://github.com/akasha-app/akasha/blob/main/docs/spec/folders.md).
+Settings that cannot be used stop every command before it writes anything.
+No command of Archive writes them. Every save reports the absolute path of
+the file it wrote.
 
-On Unix, the data root, the archive directory, Archive's own data inside
-it, the search indexes and the state of this computer are readable only
-by their owner when Archive creates them. A data root or archive directory that already exists keeps
-its permissions, so a reader can keep an archive in a folder they share.
-Archive's own data, the indexes and the state stay private even then:
-Archive closes them again if it finds them open, where the file system
-allows.
+On Unix, what Archive creates for itself is readable only by its owner, and
+Archive closes it again if it finds it open, where the file system allows. An
+archive directory that already exists keeps its permissions, so a reader can
+keep an archive in a folder they share. Archive's own data inside it stays
+private even then.
 
 ## Use one archive on several computers
 
 A service that synchronizes files, such as iCloud Drive, can share the
-archive directory between computers. Each computer keeps its own
-`AKASHA_DATA`. Choices made on any of them reach the others with the
-files. Choices made apart are all kept, and where two contradict each
-other the later one wins.
+archive directory between computers. The rest of the directory of Akasha stays
+on each. Choices made on any of them reach the others with the files. Choices
+made apart are all kept, also when the service leaves two versions of a file
+that holds them, and where two contradict each other the later one wins.
 
 Archive takes in what arrived when a command starts and on a refresh. A
 document that has not arrived yet is not treated as removed, and one moved
@@ -114,43 +115,41 @@ a refresh reports it like any other
 Some things stay on the computer where they arose: the answers kept for
 [retries](callers.md#retries), the references of suggestions, proposals
 kept from a revision, the bytes a revision replaced and where documents
-were before they moved.
+were before they moved. They belong to one archive. They follow it when the
+person moves its directory, and one made anew in the same place starts
+without them.
 
-## Read the archive of another secretary
+## Read references
 
-Archive can also find and read the documents of other records, such as the
-archive of the secretary at home when this is the one at work. It never
-changes them. The person names them in `records.json` in the data directory,
-whose [format](requests.md#other-records) other Akasha tools share. No
-command of Archive writes this file. A folder has to hold an archive already.
-It may not lie inside the own archive or the data directory, nor hold one of
-them. A file that cannot be used stops every command.
+Archive can also find and read the documents another Archive writes, such as
+those kept at home when this one is at work. The person names their folders as
+references in the [settings](https://github.com/akasha-app/akasha/blob/main/docs/spec/folders.md#data-elsewhere-and-references).
 
-Search, Similar, Read, Related and the vocabulary cover these archives as
-well. Everything that comes from another one names its record, and what is
-the own one's does not. All documents are ranked in one list, to which the
-limit applies, and the own archive comes first on a tie. A request can be
-restricted to one record. The choices and rules of an archive apply to its
-own documents only, and Related stays within the archive its document is in.
+Search, Similar, Read, Related and the vocabulary cover all references.
+Whatever comes from one names it, and its documents have references that begin
+with the name, as in `private/01k2`. A caller uses such a reference like any
+other. All documents are ranked in one list, to which the limit applies, and
+the own archive comes first on a tie. The choices and rules of an archive
+apply to its own documents only, and Related stays within the archive its
+document is in.
 
-Nothing is written below the folder of another archive, and reading works
-without permission to: Archive files, moves and repairs nothing there,
-generates no pages and notes no choices. What it needs to search the
-documents it keeps in its own data directory, apart from its own index. It
-reads the other archives anew for each command that covers them. A document
-that was edited, moved or removed there is treated so here from then on, and
-nothing of a removed one stays, neither its text nor what was computed from
-it. After a record is taken out of the file or gets another folder, the next
-command deletes everything kept of it.
+Nothing is written below the folder of a reference, and reading works without
+permission to: Archive files, moves and repairs nothing there, generates no
+pages and notes no choices. A request to change something that names one of its
+documents is refused, also one that relates it to an own document.
 
-A request to change something that names another record is refused, whether
-it names the record or cites a document of it. That includes relating one of
-its documents to an own one. Only the other secretary changes its archive.
+What Archive needs to search a reference it keeps in its `cache/`, apart from
+its own index. It reads the references anew for each command that covers them.
+A document that was edited, moved or removed there is treated so here from
+then on, and nothing of a removed one stays, neither its text nor what was
+computed from it. After a reference is taken out of the settings or gets
+another folder, the next command deletes everything kept of it.
 
-When another archive cannot be read, the answer still holds what the rest
-gave and names the record. A request for that record alone fails. An archive
-of which only some files cannot be read is searched and named as well; a
-document found there earlier stays in results, marked as changed, as in the
+A folder that is not there is passed over, and one without documents has none
+to offer. When a folder is there but cannot be read, the answer still holds
+what the rest gave and names the reference. One of which only some files
+cannot be read is searched and named as well; a document found there earlier
+stays in results, marked as changed, as in the
 [own archive](discovery.md#when-the-index-is-missing-or-out-of-date).
 
 ## Move and rebuild the collection

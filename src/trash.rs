@@ -1,7 +1,7 @@
 use crate::archive::inside_archive;
 use crate::error::{ArchiveError, Result};
 use crate::paths::create_private_dir;
-use crate::text::{sha256_hex, written_identity};
+use crate::text::{identity_name, written_identity};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
@@ -17,19 +17,6 @@ pub(crate) struct Trashed {
 
 pub(crate) struct Trash {
     dir: PathBuf,
-}
-
-fn folder_name(id: &str) -> String {
-    let generated = (25..=32).contains(&id.len())
-        && id
-            .bytes()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit());
-    if generated {
-        id.to_string()
-    } else {
-        // An identity written by hand can hold anything, even a path.
-        sha256_hex(id.as_bytes())
-    }
 }
 
 /// Links are not followed: restoring through one would take a file from
@@ -116,11 +103,11 @@ impl Trash {
     }
 
     pub fn find(&self, id: &str) -> Result<Option<Trashed>> {
-        self.entry(&folder_name(id))
+        self.entry(&identity_name(id))
     }
 
     pub fn holds(&self, id: &str) -> bool {
-        self.document(&folder_name(id)).is_some()
+        self.document(&identity_name(id)).is_some()
     }
 
     pub fn all(&self) -> Result<Vec<Trashed>> {
@@ -140,7 +127,7 @@ impl Trash {
         if self.holds(id) {
             return Err(ArchiveError::AmbiguousCopy);
         }
-        let relative = Path::new(&folder_name(id)).join(path);
+        let relative = Path::new(&identity_name(id)).join(path);
         if self.dir.is_symlink() {
             return Err(ArchiveError::InvalidDestination(
                 "the trash is a link that may leave the archive".into(),
@@ -171,7 +158,7 @@ impl Trash {
     }
 
     pub fn erase(&self, id: &str) -> Result<()> {
-        std::fs::remove_dir_all(self.dir.join(folder_name(id)))?;
+        std::fs::remove_dir_all(self.dir.join(identity_name(id)))?;
         Ok(())
     }
 }
@@ -201,7 +188,7 @@ mod tests {
         let outside = dir.path().join("outside");
         std::fs::create_dir_all(&outside).unwrap();
         std::fs::write(outside.join("Private.md"), "private").unwrap();
-        let folder = dir.path().join("trash").join(folder_name("note"));
+        let folder = dir.path().join("trash").join(identity_name("note"));
         std::fs::create_dir_all(&folder).unwrap();
         std::os::unix::fs::symlink(&outside, folder.join("Link")).unwrap();
         std::os::unix::fs::symlink(outside.join("Private.md"), folder.join("Link.md")).unwrap();

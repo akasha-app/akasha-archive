@@ -1,0 +1,163 @@
+# Right and wrong settings of Cortex and Archive, as folders.md describes them.
+# The same file is in the tests of every program that reads them.
+#
+# DIR stands for a directory in which these exist:
+#   akasha/            AKASHA_DIR
+#   akasha/COMPONENT/  the folder of the component that reads the file
+#   me/notes/          me is the home directory
+#   shared/one/        shared/two/
+#   link               a link to shared
+#
+# `data` in a right example is what the component then writes, and `references`
+# what it reads besides, with links as they were written.
+
+[[right]]
+why = "nothing is required"
+file = ""
+data = "DIR/akasha/COMPONENT/data"
+
+[[right]]
+why = "data and references side by side"
+file = """
+data = "DIR/shared/one"
+[references]
+private = "DIR/shared/two"
+"""
+data = "DIR/shared/one"
+references = { private = "DIR/shared/two" }
+
+[[right]]
+why = "~ is the home directory"
+file = 'data = "~/notes"'
+data = "DIR/me/notes"
+
+[[right]]
+why = "a reference may be away"
+file = """
+[references]
+studio-2 = "DIR/away"
+"""
+data = "DIR/akasha/COMPONENT/data"
+references = { studio-2 = "DIR/away" }
+
+[[right]]
+why = "the own data may be named"
+file = 'data = "DIR/akasha/COMPONENT/data"'
+data = "DIR/akasha/COMPONENT/data"
+
+[[right]]
+why = "a path may lead through a link"
+file = 'data = "DIR/link/one"'
+data = "DIR/link/one"
+
+[[wrong]]
+why = "not TOML"
+file = 'data = '
+
+[[wrong]]
+why = "an unknown key"
+file = 'dta = "DIR/shared/one"'
+
+[[wrong]]
+why = "not a path"
+file = 'data = 1'
+
+[[wrong]]
+why = "a relative path"
+file = 'data = "shared/one"'
+
+[[wrong]]
+why = "an empty path"
+file = 'data = ""'
+
+[[wrong]]
+why = "the home of somebody else"
+file = 'data = "~other/notes"'
+
+[[wrong]]
+why = "data that is away"
+file = 'data = "DIR/away"'
+
+[[wrong]]
+why = "data below the table of references"
+file = """
+[references]
+private = "DIR/shared/two"
+data = "DIR/shared/one"
+"""
+
+[[wrong]]
+why = "a name with an upper-case letter"
+file = """
+[references]
+Private = "DIR/shared/two"
+"""
+
+[[wrong]]
+why = "a name with a slash"
+file = """
+[references]
+"a/b" = "DIR/shared/two"
+"""
+
+[[wrong]]
+why = "an empty name"
+file = """
+[references]
+"" = "DIR/shared/two"
+"""
+
+[[wrong]]
+why = "one folder for data and a reference"
+file = """
+data = "DIR/shared/one"
+[references]
+private = "DIR/shared/one"
+"""
+
+[[wrong]]
+why = "the same folder through a link"
+file = """
+data = "DIR/shared/one"
+[references]
+private = "DIR/link/one"
+"""
+
+[[wrong]]
+why = "a reference inside the data"
+file = """
+data = "DIR/shared"
+[references]
+private = "DIR/shared/one"
+"""
+
+[[wrong]]
+why = "a reference around the data"
+file = """
+data = "DIR/shared/one"
+[references]
+private = "DIR/shared"
+"""
+
+[[wrong]]
+why = "a reference inside another, though it is away"
+file = """
+[references]
+private = "DIR/shared/one"
+studio = "DIR/shared/one/away"
+"""
+
+[[wrong]]
+why = "data in the directory of Akasha"
+file = 'data = "DIR/akasha"'
+
+[[wrong]]
+why = "data around the directory of Akasha"
+file = 'data = "DIR"'
+
+[[wrong]]
+why = "a reference to the own data"
+file = """
+[references]
+private = "DIR/akasha/COMPONENT/data"
+"""

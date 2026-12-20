@@ -3,7 +3,7 @@ use crate::embedder::Embedder;
 use crate::error::{ArchiveError, Result};
 use crate::index::Doc;
 use crate::paths::Paths;
-use crate::records::Settings;
+use crate::settings::Settings;
 use crate::store::{Mark, PROPOSAL_PREFIX, PairState, Receipt};
 use crate::text::{self, ID_FIELD, normalize, sha256_hex, written_identity};
 use crate::time::{now_seconds, rfc3339};
@@ -15,10 +15,10 @@ use std::path::{Component, Path, PathBuf};
 mod collection;
 mod discovery;
 mod proposals;
-mod records;
+mod references;
 
 use collection::*;
-use records::*;
+use references::*;
 
 const DEFAULT_LIMIT: usize = 10;
 
@@ -27,7 +27,7 @@ const OWN_KEY: char = '\u{1f}';
 
 pub struct Archive {
     own: Collection,
-    records: Records,
+    references: References,
     embedder: Option<RefCell<Box<dyn Embedder>>>,
 }
 
@@ -293,7 +293,7 @@ fn commit_staged(temp: &Path, path: &Path) -> Result<()> {
     Ok(())
 }
 
-fn write_atomically(path: &Path, bytes: &[u8]) -> Result<()> {
+pub(crate) fn write_atomically(path: &Path, bytes: &[u8]) -> Result<()> {
     let temp = stage(path, bytes)?;
     commit_staged(&temp, path)
 }
@@ -360,13 +360,12 @@ impl Archive {
     }
 
     pub fn open_with(paths: Paths, embedder: Option<Box<dyn Embedder>>) -> Result<Self> {
-        // First, because an archive that may only be read can turn out to be
-        // the one to open for writing.
+        // First, because settings that cannot be used must stop everything.
         let settings = Settings::read(&paths)?;
-        let records = Records::new(settings, &paths)?;
+        let own = Collection::open(&paths, settings.data)?;
         Ok(Self {
-            own: Collection::open(paths)?,
-            records,
+            own,
+            references: References::new(settings.references, &paths)?,
             embedder: embedder.map(RefCell::new),
         })
     }
@@ -395,7 +394,7 @@ impl Archive {
             "read" | "search" | "similar" | "related" | "vocabulary" | "embed" | "status"
         );
         if !only_reads {
-            self.records.refuse_foreign(&request)?;
+            self.references.refuse_foreign(&request)?;
         }
         match op {
             "save" => self.save_once(request),
@@ -426,7 +425,7 @@ impl Archive {
                 self.own.scan()?;
                 self.write_pages()
             }
-            "status" => self.status(&request),
+            "status" => self.status(),
             _ => Err(ArchiveError::malformed(format!("unknown operation {op}"))),
         }
     }
@@ -596,7 +595,7 @@ impl Archive {
                 _ => PathBuf::from("Inbox").join(&name),
             },
         };
-        inside_archive(self.own.paths.archive_dir(), &wanted)?;
+        inside_archive(self.own.root(), &wanted)?;
         Ok(Planned {
             content,
             topics,
@@ -627,7 +626,7 @@ impl Archive {
             related,
             wanted,
         } = self.planned(request, id)?;
-        let root = self.own.paths.archive_dir().to_path_buf();
+        let root = self.own.root().to_path_buf();
         let relative = slash(&free_path(&root, &wanted));
         let bytes = content.into_bytes();
         for topic in &topics {
@@ -649,45 +648,45 @@ impl Archive {
     }
 
     fn read(&mut self, request: &Request) -> Result<Value> {
-        let (record, request) = self.only(request)?;
-        let collection = self.collection(record.as_deref())?;
-        if let Some(reference) = request.str("reference")?
+        let (name, request) = self.start(request)?;
+        if name.is_none()
+            && let Some(reference) = request.str("reference")?
             && reference.starts_with(PROPOSAL_PREFIX)
         {
-            let (document, text) = collection
+            let (document, text) = self
+                .own
                 .store
                 .proposal(reference)?
                 .ok_or(ArchiveError::UnknownReference)?;
             return Ok(json!({ "reference": reference, "document": document, "text": text }));
         }
-        let mut response = collection.read(&request)?;
-        if record.is_some() {
-            self.report_unreadable(record.as_deref(), &mut response);
+        let mut response = self.collection(name.as_deref())?.read(&request)?;
+        if name.is_some() {
+            self.report_unreadable(name.as_deref(), &mut response);
         }
         Ok(response)
     }
 
     fn related(&mut self, request: &Request) -> Result<Value> {
-        let (record, request) = self.only(request)?;
-        let mut response = self.collection(record.as_deref())?.related(&request)?;
-        if record.is_some() {
-            self.report_unreadable(record.as_deref(), &mut response);
+        let (name, request) = self.start(request)?;
+        let mut response = self.collection(name.as_deref())?.related(&request)?;
+        if name.is_some() {
+            self.report_unreadable(name.as_deref(), &mut response);
         }
         Ok(response)
     }
 
     fn vocabulary(&mut self, request: &Request) -> Result<Value> {
         let prefix = normalize(request.str("prefix")?.unwrap_or(""));
-        let record = request.str("record")?;
-        self.read_records(record)?;
+        self.references.open(None)?;
         let (mut topics, mut tags) = (Vec::new(), Vec::new());
-        for collection in self.collections(record)? {
+        for collection in self.collections() {
             let (more_topics, more_tags) = collection.names(&prefix)?;
             topics.extend(more_topics);
             tags.extend(more_tags);
         }
         let mut response = json!({ "topics": topics, "tags": tags });
-        self.report_unreadable(record, &mut response);
+        self.report_unreadable(None, &mut response);
         Ok(response)
     }
 
@@ -753,7 +752,7 @@ impl Archive {
         proposal: &str,
     ) -> Result<Value> {
         let now = now_seconds();
-        let path = self.own.paths.archive_dir().join(&doc.path);
+        let path = self.own.root().join(&doc.path);
         let staged = stage(&path, &bytes)?;
         let kept_separately = |archive: &Self| -> Result<Value> {
             let _ = std::fs::remove_file(&staged);
@@ -992,7 +991,7 @@ impl Archive {
                 "a reported copy can only be confirmed as a separate document",
             ));
         }
-        let path = self.own.paths.archive_dir().join(&copy);
+        let path = self.own.root().join(&copy);
         let current = std::fs::read(&path)?;
         let id = new_id()?;
         let bytes = text::with_fields(&String::from_utf8_lossy(&current), &[(ID_FIELD, Some(&id))])
@@ -1016,9 +1015,9 @@ impl Archive {
             target.push(Path::new(&doc.path).file_name().unwrap_or_default());
         }
         markdown_file(&target)?;
-        inside_archive(self.own.paths.archive_dir(), &target)?;
+        inside_archive(self.own.root(), &target)?;
         let target = slash(&target);
-        let root = self.own.paths.archive_dir().to_path_buf();
+        let root = self.own.root().to_path_buf();
         if target != doc.path && root.join(&target).exists() {
             return Err(ArchiveError::InvalidDestination(
                 "a file already exists there".into(),
@@ -1095,7 +1094,7 @@ impl Archive {
     /// None when the file changed after the caller's version was checked;
     /// it then stays where it was.
     fn set_aside(&self, doc: &Doc, version: &str, into: Option<&str>) -> Result<Option<PathBuf>> {
-        let from = self.own.paths.archive_dir().join(&doc.path);
+        let from = self.own.root().join(&doc.path);
         let file = self.own.trash.take(&doc.id, &doc.path, &from)?;
         // Only the moved file is safe from another write by path.
         if let Some(moved) = self.own.trash.find(&doc.id)?
@@ -1433,7 +1432,7 @@ impl Archive {
         if self.own.index.doc(&trashed.id)?.is_some() {
             return Err(ArchiveError::AmbiguousCopy);
         }
-        let root = self.own.paths.archive_dir().to_path_buf();
+        let root = self.own.root().to_path_buf();
         let target = match request.str("destination")? {
             Some(destination) => {
                 let mut path = relative_destination(destination)?;
@@ -1497,7 +1496,7 @@ impl Archive {
                 lists.add("Tags", &tag, &doc.title, &doc.path);
             }
         }
-        let root = self.own.paths.archive_dir();
+        let root = self.own.root();
         let pages = lists.pages(root)?;
         let (mut written, mut unchanged, mut removed) = (0, 0, 0);
         let mut edited = BTreeSet::new();
@@ -1547,7 +1546,7 @@ impl Archive {
     }
 
     fn update_pages(&self) -> Result<Value> {
-        if browse::written(self.own.paths.archive_dir())?.is_empty() {
+        if browse::written(self.own.root())?.is_empty() {
             return Ok(Value::Null);
         }
         self.write_pages()

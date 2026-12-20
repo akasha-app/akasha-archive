@@ -18,7 +18,7 @@ between versions. What works today:
 | Tidy up | Propose a better place for a filed document and repairs for links a move broke, each applied only when accepted |
 | Explore relationships | Follow links and backlinks, shared topics and tags, confirmed and suggested relationships |
 | Revise | Replace a passage or the whole text, with stale edits kept instead of applied |
-| Read another secretary's archive | Search, read and cite the documents another archive holds, without ever changing them |
+| Read other archives | Search, read and cite the documents another Archive writes, without ever changing them |
 | Remove and restore | Move a document to the trash, bring it back, or erase it for good |
 | Merge and split | Make one document of several, or several of one, with text the caller writes; references to a merged document keep working |
 
@@ -86,16 +86,18 @@ assistant sees the skill twice:
 akasha-archive install skills .agents/skills
 ```
 
-Archive keeps documents in `~/.local/share/akasha/archive`. Set
-`AKASHA_ARCHIVE` to an absolute directory to keep them somewhere more
-visible. On macOS and Linux, Archive creates these directories for your
-account alone. It leaves the permissions of a folder that already exists
-as they are, including an archive an earlier build created open to other
-accounts. To close that one:
+Archive keeps documents in `~/.local/share/akasha/archive/data`. To keep them
+somewhere more visible, or in a folder that a service synchronizes between your
+computers, name an existing folder in `~/.local/share/akasha/archive/config.toml`:
 
-```sh
-chmod 700 "$HOME/.local/share/akasha/archive"
+```toml
+data = "~/Documents/Writing"
 ```
+
+On macOS and Linux, Archive creates its folders for your account alone. It
+leaves the permissions of a folder that already exists as they are.
+`AKASHA_DIR` puts everything below another directory. See
+[folders and settings](https://github.com/akasha-app/akasha/blob/main/docs/spec/folders.md).
 
 ## Search by meaning
 
@@ -124,24 +126,19 @@ akasha-archive browse < /dev/null
 
 Every later `refresh` updates the pages. Delete the folder to stop it.
 
-## Read another secretary's archive
+## Read other archives
 
-A person can have several secretaries, such as one at home and one at
-work, each with an archive of its own. To find at work what was filed at
-home, name the folder in `records.json` in the data directory:
+An assistant at work can find what you file at home without being able to
+change it. Name the folder of that archive in `archive/config.toml`:
 
-```json
-{
-  "version": 1,
-  "name": "work",
-  "read": { "home": { "archive": "/home/me/Shared/home/archive" } }
-}
+```toml
+[references]
+private = "/Volumes/Home/Akasha/Archive"
 ```
 
-Lookups then cover both archives and mark what comes from there with
-`"record": "home"`. Archive never writes to that folder and refuses to
-change its documents. See
-[the details](docs/spec/collection.md#read-the-archive-of-another-secretary).
+Lookups then cover both, and whatever comes from there has a reference that
+begins with `private/`. Archive never writes to that folder and refuses to
+change its documents. See [the details](docs/spec/collection.md#read-references).
 
 ## One evening, three ways back
 
@@ -154,11 +151,10 @@ responses with [jq](https://jqlang.org/):
 ```sh
 (
   set -e
-  unset AKASHA_ARCHIVE
-  AKASHA_DATA=$(mktemp -d)
-  export AKASHA_DATA
-  trap 'rm -rf "$AKASHA_DATA"' EXIT
-  archive="$AKASHA_DATA/archive"
+  AKASHA_DIR=$(mktemp -d)
+  export AKASHA_DIR
+  trap 'rm -rf "$AKASHA_DIR"' EXIT
+  archive="$AKASHA_DIR/archive/data"
 
   # A local rule: a title that mentions frost gets the tag "frost".
   mkdir -p "$archive/.akasha"

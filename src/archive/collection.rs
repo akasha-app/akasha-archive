@@ -1,3 +1,4 @@
+use super::references::qualified;
 use super::{Request, derived_id, markdown_file, new_id, relative_destination, slash};
 use crate::browse;
 use crate::error::{ArchiveError, Result};
@@ -12,6 +13,10 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
+/// Holds what is kept beside the documents and has to go with them.
+const METADATA: &str = ".akasha";
+const TRASH: &str = "trash";
+
 #[derive(Default)]
 pub(super) struct Scan {
     pub changed: Vec<Value>,
@@ -23,31 +28,40 @@ pub(super) struct Scan {
 }
 
 /// The documents of one archive and what is known about them. Nothing here
-/// changes a document or a choice, so this is all that exists for the archive
-/// of another secretary.
+/// changes a document or a choice, so this is all that exists for a reference.
 pub(super) struct Collection {
-    pub paths: Paths,
+    root: PathBuf,
+    pub index_dir: PathBuf,
     pub store: Store,
     pub index: Index,
     pub rules: Rules,
     pub trash: Trash,
-    /// The name of the record it belongs to, unless that is the own one.
+    /// The name of the reference, unless this is the own archive.
     pub record: Option<String>,
 }
 
 impl Collection {
-    pub fn open(paths: Paths) -> Result<Self> {
-        own_private_dir(&paths.metadata_dir())?;
-        own_private_dir(&paths.indexes_dir())?;
-        own_private_dir(&paths.states_dir())?;
-        let store = Store::open(&paths.state_dir(), &paths.metadata_dir(), &new_id()?)?;
+    pub fn open(paths: &Paths, root: PathBuf) -> Result<Self> {
+        let metadata = root.join(METADATA);
+        // The folder of Archive first, for what is made below it.
+        for dir in [
+            &paths.component(),
+            &metadata,
+            &paths.cache(),
+            &paths.local(),
+        ] {
+            own_private_dir(dir)?;
+        }
+        let store = Store::open(&paths.local(), &metadata, &new_id()?)?;
         store.purge_receipts(now_seconds())?;
+        let index_dir = paths.index_dir(&root);
         let collection = Self {
             store,
-            index: Index::open(&paths.index_dir())?,
-            rules: Rules::load(&paths.metadata_dir())?,
-            trash: Trash::new(paths.trash_dir()),
-            paths,
+            index: Index::open(&index_dir)?,
+            rules: Rules::load(&metadata)?,
+            trash: Trash::new(metadata.join(TRASH)),
+            root,
+            index_dir,
             record: None,
         };
         if collection.index.last_scan()?.is_none() {
@@ -56,48 +70,51 @@ impl Collection {
         Ok(collection)
     }
 
-    /// Reads the archive of another record as it is now, and whether all of
-    /// it could be read. None when the folder holds no archive, or one whose
-    /// choices cannot be read.
-    pub fn follow(record: &str, paths: Paths) -> Result<Option<(Self, bool)>> {
-        own_private_dir(paths.data_dir())?;
-        own_private_dir(&paths.indexes_dir())?;
-        let index = Index::open(&paths.index_dir())?;
-        if std::fs::read_dir(paths.archive_dir()).is_err() {
+    /// Reads a reference as it is now, with an index in `index_dir`, and tells
+    /// whether all of it could be read. None when its choices or rules cannot
+    /// be, since they could change what every lookup finds.
+    pub fn follow(name: &str, root: PathBuf, index_dir: PathBuf) -> Result<Option<(Self, bool)>> {
+        if std::fs::read_dir(&root).is_err() {
             return Ok(None);
         }
-        let Ok((store, whole)) = Store::follow(&paths.metadata_dir()) else {
+        let metadata = root.join(METADATA);
+        let Ok((store, whole)) = Store::follow(&metadata) else {
             return Ok(None);
         };
-        let Ok(rules) = Rules::load(&paths.metadata_dir()) else {
+        let Ok(rules) = Rules::load(&metadata) else {
             return Ok(None);
         };
         let collection = Self {
             store,
-            index,
+            index: Index::open(&index_dir)?,
             rules,
-            trash: Trash::new(paths.trash_dir()),
-            paths,
-            record: Some(record.to_string()),
+            trash: Trash::new(metadata.join(TRASH)),
+            root,
+            index_dir,
+            record: Some(name.to_string()),
         };
         let scan = collection.scan()?;
         Ok(Some((collection, whole && scan.unreadable.is_empty())))
     }
 
-    /// Tells where something comes from, unless it is the own record.
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    /// Tells where something comes from, unless it is the own archive. Its
+    /// reference then begins with the name, so that it can be used as it is.
     pub fn marked(&self, mut entry: Value) -> Value {
-        if let Some(record) = &self.record {
-            entry["record"] = json!(record);
+        if let Some(name) = &self.record {
+            if let Some(id) = entry["reference"].as_str() {
+                entry["reference"] = json!(qualified(name, id));
+            }
+            entry["record"] = json!(name);
         }
         entry
     }
 
     pub fn absolute(&self, relative: &str) -> String {
-        self.paths
-            .archive_dir()
-            .join(relative)
-            .to_string_lossy()
-            .into_owned()
+        self.root.join(relative).to_string_lossy().into_owned()
     }
 
     pub fn vocabulary_now(&self) -> Result<Vocabulary> {
@@ -170,7 +187,7 @@ impl Collection {
     }
 
     fn holds(&self, doc: &Doc) -> bool {
-        std::fs::read(self.paths.archive_dir().join(&doc.path))
+        std::fs::read(self.root.join(&doc.path))
             .ok()
             .and_then(|bytes| self.identity(&bytes, &doc.path).ok().flatten())
             .is_some_and(|found| found == doc.id)
@@ -212,7 +229,7 @@ impl Collection {
     }
 
     pub fn current_bytes(&self, doc: &Doc) -> Result<Vec<u8>> {
-        std::fs::read(self.paths.archive_dir().join(&doc.path)).map_err(|e| match e.kind() {
+        std::fs::read(self.root.join(&doc.path)).map_err(|e| match e.kind() {
             std::io::ErrorKind::NotFound => ArchiveError::UnknownReference,
             std::io::ErrorKind::PermissionDenied => ArchiveError::Unreadable,
             _ => e.into(),
@@ -223,7 +240,7 @@ impl Collection {
         let Some(target) = target else {
             return Ok(false);
         };
-        if !self.paths.archive_dir().join(target).exists() {
+        if !self.root.join(target).exists() {
             return Ok(false);
         }
         if markdown_file(Path::new(target)).is_err() {
@@ -254,7 +271,7 @@ impl Collection {
     }
 
     pub fn file_changed(&self, doc: &Doc) -> bool {
-        std::fs::read(self.paths.archive_dir().join(&doc.path))
+        std::fs::read(self.root.join(&doc.path))
             .map(|bytes| sha256_hex(&bytes) != doc.version)
             .unwrap_or(true)
     }
@@ -379,7 +396,7 @@ impl Collection {
     pub fn scan(&self) -> Result<Scan> {
         let _turn = self.index.turn();
         self.store.take_in()?;
-        let root = self.paths.archive_dir().to_path_buf();
+        let root = self.root.clone();
         if self.record.is_none() {
             create_private_dir(&root)?;
         }
@@ -521,7 +538,7 @@ impl Collection {
         self.index.set_ambiguous(&ambiguous)?;
         self.index.set_last_scan(now_seconds())?;
         if self.record.is_some() {
-            // Nobody purges here what went away in the other archive.
+            // Nobody purges here what went away in a reference.
             self.index.finish_removals()?;
         }
         Ok(scan)

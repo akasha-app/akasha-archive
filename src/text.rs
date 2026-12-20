@@ -598,6 +598,20 @@ pub(crate) fn resolve_relative(from_dir: &Path, target: &str) -> Option<PathBuf>
     Some(resolved)
 }
 
+/// A name for what is kept about a document with this identity.
+pub(crate) fn identity_name(id: &str) -> String {
+    let generated = (25..=32).contains(&id.len())
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit());
+    if generated {
+        id.to_string()
+    } else {
+        // An identity written by hand can hold anything, even a path.
+        sha256_hex(id.as_bytes())
+    }
+}
+
 pub(crate) fn file_name(title: &str) -> String {
     let cleaned: String = title
         .chars()

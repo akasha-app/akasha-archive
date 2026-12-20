@@ -1,6 +1,7 @@
 use super::fixture::*;
 use akasha_archive::{Archive, Paths};
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 /// One computer: data of its own and its copy of the archive directory.
@@ -12,9 +13,13 @@ struct Computer {
 impl Computer {
     fn new(dir: &Path, name: &str) -> Self {
         let root = dir.join(name).join("Writing");
+        let akasha = dir.join(name).join("akasha");
         std::fs::create_dir_all(&root).unwrap();
+        std::fs::create_dir_all(akasha.join("archive")).unwrap();
+        let settings = format!("data = '{}'\n", root.display());
+        std::fs::write(akasha.join("archive/config.toml"), settings).unwrap();
         Self {
-            paths: Paths::new(dir.join(name).join("data"), &root),
+            paths: Paths::new(akasha, dir),
             root,
         }
     }
@@ -30,11 +35,19 @@ impl Computer {
         response
     }
 
-    /// What a synchronizing service does with files only one side changed.
+    /// What a synchronizing service does: the newer version of a file wins,
+    /// and choices made on both sides leave a second version beside the first.
     fn send_to(&self, other: &Computer) {
         for file in files_below(&self.root) {
             let to = other.root.join(file.strip_prefix(&self.root).unwrap());
             std::fs::create_dir_all(to.parent().unwrap()).unwrap();
+            if to.exists() && file.extension() == Some("jsonl".as_ref()) {
+                let (here, there) = (read(&file), read(&to));
+                if !here.starts_with(&there) && !there.starts_with(&here) {
+                    set_aside(&to, &here);
+                    continue;
+                }
+            }
             let newer = !to.exists()
                 || std::fs::metadata(&to).unwrap().len() < std::fs::metadata(&file).unwrap().len();
             if newer {
@@ -52,6 +65,31 @@ impl Computer {
             .map(|t| t["value"].as_str().unwrap().to_string())
             .collect()
     }
+}
+
+fn read(file: &Path) -> String {
+    std::fs::read_to_string(file).unwrap()
+}
+
+/// Puts another version of a file beside it, unless it is there already.
+fn set_aside(file: &Path, text: &str) {
+    let stem = file.file_stem().unwrap().to_str().unwrap();
+    let free = (2..)
+        .map(|n| file.with_file_name(format!("{stem} {n}.jsonl")))
+        .find(|path| !path.exists() || read(path) == text)
+        .unwrap();
+    std::fs::write(free, text).unwrap();
+}
+
+/// The files with choices and how many choices each holds.
+fn choices(root: &Path) -> BTreeMap<String, usize> {
+    files_below(&root.join(".akasha/decisions"))
+        .into_iter()
+        .map(|file| {
+            let name = file.file_name().unwrap().to_str().unwrap().to_string();
+            (name, read(&file).lines().count())
+        })
+        .collect()
 }
 
 fn files_below(root: &Path) -> Vec<PathBuf> {
@@ -264,6 +302,7 @@ fn an_append_that_was_cut_short_does_not_hide_later_choices() {
     let dir = tempfile::tempdir().unwrap();
     let home = Computer::new(dir.path(), "home");
     let saved = home.ok("save", json!({ "key": "k", "text": "# Note\n\nBody.\n" }));
+    home.ok("decide", tag(&saved["reference"], "confirm", "lamp"));
     let journal = files_below(&home.root.join(".akasha"))
         .into_iter()
         .find(|p| p.extension() == Some("jsonl".as_ref()))
@@ -277,7 +316,7 @@ fn an_append_that_was_cut_short_does_not_hide_later_choices() {
     home.ok("decide", tag(&saved["reference"], "confirm", "frost"));
     let work = Computer::new(dir.path(), "work");
     home.send_to(&work);
-    assert_eq!(work.tags(&saved["reference"]), vec!["frost"]);
+    assert_eq!(work.tags(&saved["reference"]), vec!["lamp", "frost"]);
 }
 
 #[test]
@@ -286,7 +325,7 @@ fn an_archive_made_anew_in_the_same_place_does_not_repeat_old_answers() {
     f.save("k", "# Note\n\nBody.\n", json!({}));
     let Fixture { dir, archive } = f;
     drop(archive);
-    std::fs::remove_dir_all(dir.path().join("data/archive")).unwrap();
+    std::fs::remove_dir_all(dir.path().join("akasha/archive/data")).unwrap();
     let archive = Archive::open(Fixture::paths_in(dir.path())).unwrap();
     let mut f = Fixture { dir, archive };
     let saved = f.save("k", "# Note\n\nBody.\n", json!({}));
@@ -295,30 +334,113 @@ fn an_archive_made_anew_in_the_same_place_does_not_repeat_old_answers() {
 }
 
 #[test]
-fn a_database_an_earlier_build_left_in_the_archive_is_carried_over() {
+fn a_folder_that_moved_keeps_what_this_computer_was_told() {
+    let mut f = Fixture::new();
+    f.save("k", "# Note\n\nBody.\n", json!({}));
+    let Fixture { dir, archive } = f;
+    drop(archive);
+    let moved = dir.path().join("Writing");
+    let component = dir.path().join("akasha/archive");
+    std::fs::rename(component.join("data"), &moved).unwrap();
+    let settings = format!("data = '{}'\n", moved.display());
+    std::fs::write(component.join("config.toml"), settings).unwrap();
+    let archive = Archive::open(Fixture::paths_in(dir.path())).unwrap();
+    let mut f = Fixture { dir, archive };
+    let saved = f.save("k", "# Note\n\nBody.\n", json!({}));
+    assert_eq!(saved["repeat"], true);
+    assert_eq!(saved["path"], moved.join("Inbox/Note.md").to_str().unwrap());
+}
+
+#[test]
+fn every_computer_notes_its_choices_about_a_document_in_the_same_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let (home, work) = (
+        Computer::new(dir.path(), "home"),
+        Computer::new(dir.path(), "work"),
+    );
+    let save = |key: &str| {
+        let saved = home.ok("save", json!({ "key": key, "text": format!("# {key}\n") }));
+        saved["reference"].as_str().unwrap().to_string()
+    };
+    let mut ids = [save("a"), save("b")];
+    ids.sort();
+    let [first, second] = ids;
+    home.ok("decide", tag(&json!(first), "confirm", "frost"));
+    home.send_to(&work);
+    work.ok("decide", tag(&json!(first), "confirm", "lamp"));
+    work.ok(
+        "decide",
+        json!({ "pair": [second, first], "verdict": "confirm" }),
+    );
+    work.ok("decide", tag(&json!(second), "confirm", "frost"));
+    work.ok(
+        "decide",
+        json!({ "alias": { "topic": "Star Club", "alias": "SC" }, "verdict": "confirm" }),
+    );
+    let files = choices(&work.root);
+    let names: Vec<_> = files.keys().cloned().collect();
+    let mut expected = [first, second, "aliases".into()].map(|name| format!("{name}.jsonl"));
+    expected.sort();
+    assert_eq!(names, expected);
+    assert_eq!(files["aliases.jsonl"], 1);
+}
+
+#[test]
+fn choices_are_read_whatever_their_file_is_called() {
+    let dir = tempfile::tempdir().unwrap();
+    let [home, work, studio] = ["home", "work", "studio"].map(|n| Computer::new(dir.path(), n));
+    let saved = home.ok("save", json!({ "key": "k", "text": "# Note\n\nBody.\n" }));
+    let id = saved["reference"].as_str().unwrap();
+    home.send_to(&work);
+    home.send_to(&studio);
+    home.ok("decide", tag(&saved["reference"], "confirm", "home"));
+    work.ok("decide", tag(&saved["reference"], "confirm", "work"));
+    let decisions = |computer: &Computer| computer.root.join(".akasha/decisions");
+    std::fs::create_dir_all(decisions(&studio)).unwrap();
+    for (from, name) in [
+        (&home, format!("{id} 2.jsonl")),
+        (&work, "0123456789abcdef0123456789abcdef.jsonl".into()),
+    ] {
+        let file = decisions(from).join(format!("{id}.jsonl"));
+        std::fs::copy(file, decisions(&studio).join(name)).unwrap();
+    }
+    let mut tags = studio.tags(&saved["reference"]);
+    tags.sort();
+    assert_eq!(tags, ["home", "work"]);
+}
+
+#[test]
+fn an_identity_written_by_hand_does_not_lead_its_choices_out_of_the_folder() {
     let dir = tempfile::tempdir().unwrap();
     let home = Computer::new(dir.path(), "home");
-    std::fs::create_dir_all(home.root.join(".akasha")).unwrap();
-    std::fs::write(
-        home.root.join("Note.md"),
-        "---\nakasha-id: n1\n---\n# Note\n",
-    )
-    .unwrap();
-    let earlier = home.root.join(".akasha/archive.sqlite3");
-    rusqlite::Connection::open(&earlier)
-        .unwrap()
-        .execute_batch(
-            "CREATE TABLE facets (
-                 doc TEXT NOT NULL, facet TEXT NOT NULL, value TEXT NOT NULL, mark TEXT NOT NULL,
-                 PRIMARY KEY (doc, facet, value, mark));
-             INSERT INTO facets VALUES ('n1', 'tags', 'frost', 'explicit');",
-        )
-        .unwrap();
-    assert_eq!(home.tags(&json!("n1")), vec!["frost"]);
-    assert!(!earlier.exists());
-    let work = Computer::new(dir.path(), "work");
-    home.send_to(&work);
-    assert_eq!(work.tags(&json!("n1")), vec!["frost"]);
+    let text = "---\nakasha-id: ../../../escaped\n---\n# Note\n";
+    std::fs::write(home.root.join("Note.md"), text).unwrap();
+    home.ok(
+        "decide",
+        tag(&json!("../../../escaped"), "confirm", "frost"),
+    );
+    assert_eq!(home.tags(&json!("../../../escaped")), ["frost"]);
+    assert_eq!(choices(&home.root).len(), 1);
+}
+
+#[test]
+fn commands_that_open_a_new_archive_together_share_what_they_are_told() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = Computer::new(dir.path(), "home");
+    let saved: Vec<Value> = std::thread::scope(|scope| {
+        let save = |i: usize| {
+            let request = json!({ "key": format!("{i}"), "text": format!("# Note {i}\n") });
+            home.ok("save", request)
+        };
+        let commands: Vec<_> = (0..8).map(|i| scope.spawn(move || save(i))).collect();
+        commands.into_iter().map(|c| c.join().unwrap()).collect()
+    });
+    for (i, first) in saved.iter().enumerate() {
+        let request = json!({ "key": format!("{i}"), "text": format!("# Note {i}\n") });
+        let again = home.ok("save", request);
+        assert_eq!(again["repeat"], true);
+        assert_eq!(again["reference"], first["reference"]);
+    }
 }
 
 #[test]

@@ -83,7 +83,7 @@ impl Archive {
         let wanted_folder = slash(wanted.parent().unwrap_or(Path::new("")));
         if normalize(&wanted_folder) == normalize(current)
             || self.is_rejected(doc, DESTINATION, &wanted_folder)?
-            || super::inside_archive(self.own.paths.archive_dir(), &wanted).is_err()
+            || super::inside_archive(self.own.root(), &wanted).is_err()
         {
             return Ok(None);
         }
@@ -91,7 +91,7 @@ impl Archive {
             "reference": doc.id,
             "relative_path": doc.path,
             "title": doc.title,
-            "destination": slash(&free_path(self.own.paths.archive_dir(), &wanted)),
+            "destination": slash(&free_path(self.own.root(), &wanted)),
             "version": doc.version,
             "reason": reason,
             "affected_links": self.own.affected_links(doc)?,

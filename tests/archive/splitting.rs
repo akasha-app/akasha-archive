@@ -136,11 +136,9 @@ fn repeating_a_split_with_its_key_saves_no_second_part() {
 }
 
 fn forget_the_answer(f: &Fixture) {
-    let states = f.dir.path().join("data/archive-state");
-    let state = std::fs::read_dir(states)
+    let state = std::fs::read_dir(f.component().join("local"))
         .unwrap()
         .flatten()
-        .flat_map(|dir| std::fs::read_dir(dir.path()).unwrap().flatten())
         .map(|file| file.path())
         .find(|path| path.extension().is_some_and(|ext| ext == "sqlite3"))
         .unwrap();

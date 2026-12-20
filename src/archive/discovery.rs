@@ -347,9 +347,8 @@ impl Archive {
 
     pub(super) fn embed(&mut self, request: &Request) -> Result<Value> {
         let limit = request.limit()?.unwrap_or(usize::MAX);
-        let record = request.str("record")?;
-        self.read_records(record)?;
-        let collections = self.collections(record)?;
+        self.references.open(None)?;
+        let collections = self.collections();
         let embedder = self
             .embedder
             .as_ref()
@@ -363,7 +362,7 @@ impl Archive {
             remaining += index.pending(embedder.model())?;
         }
         let mut response = json!({ "embedded": embedded, "remaining": remaining });
-        self.report_unreadable(record, &mut response);
+        self.report_unreadable(None, &mut response);
         Ok(response)
     }
 
@@ -480,10 +479,9 @@ impl Archive {
         if mode == Mode::Semantic && self.embedder.is_none() {
             return Err(ArchiveError::SemanticUnavailable);
         }
-        let record = request.str("record")?;
-        self.read_records(record)?;
-        let mut response = self.search_in(request, mode, &self.collections(record)?)?;
-        self.report_unreadable(record, &mut response);
+        self.references.open(None)?;
+        let mut response = self.search_in(request, mode, &self.collections())?;
+        self.report_unreadable(None, &mut response);
         Ok(response)
     }
 
@@ -591,12 +589,11 @@ impl Archive {
         if mode == Mode::Semantic && self.embedder.is_none() {
             return Err(ArchiveError::SemanticUnavailable);
         }
-        let record = request.str("record")?;
-        self.read_records(record)?;
+        self.references.open(None)?;
         let (start, request) = self.start(request)?;
         let start = self.collection(start.as_deref())?;
-        let mut response = self.similar_in(&request, mode, start, &self.collections(record)?)?;
-        self.report_unreadable(record, &mut response);
+        let mut response = self.similar_in(&request, mode, start, &self.collections())?;
+        self.report_unreadable(None, &mut response);
         Ok(response)
     }
 
@@ -664,7 +661,7 @@ impl Archive {
                 continue;
             };
             // Nobody decides about a pair whose documents belong to two
-            // secretaries.
+            // archives.
             let rejected = match &source_id {
                 Some(source) if same_record(&key) => {
                     collection.store.pair(source, &key.1)? == Some(PairState::Rejected)
@@ -692,13 +689,12 @@ impl Archive {
         Self::page(request, results, semantic, collections)
     }
 
-    pub(super) fn status(&mut self, request: &Request) -> Result<Value> {
-        let record = request.str("record")?;
-        self.read_records(record)?;
+    pub(super) fn status(&mut self) -> Result<Value> {
+        self.references.open(None)?;
         let state = |collection: &Collection| -> Result<Value> {
             Ok(collection.marked(json!({
-                "archive_dir": collection.paths.archive_dir().to_string_lossy(),
-                "index_dir": collection.paths.index_dir().to_string_lossy(),
+                "archive_dir": collection.root().to_string_lossy(),
+                "index_dir": collection.index_dir.to_string_lossy(),
                 "documents": collection.index.count()?,
                 "last_scan": collection.index.last_scan()?.map(rfc3339),
                 "coverage": {
@@ -710,11 +706,9 @@ impl Archive {
                 },
             })))
         };
-        let collections = self.collections(record)?;
+        let collections = self.collections();
         let mut response = state(collections[0])?;
-        if collections[0].record.is_none() {
-            response["retry_period_days"] = json!(RETRY_PERIOD_DAYS);
-        }
+        response["retry_period_days"] = json!(RETRY_PERIOD_DAYS);
         let others = collections[1..]
             .iter()
             .map(|collection| state(collection))
@@ -722,7 +716,7 @@ impl Archive {
         if !others.is_empty() {
             response["records"] = json!(others);
         }
-        self.report_unreadable(record, &mut response);
+        self.report_unreadable(None, &mut response);
         Ok(response)
     }
 }

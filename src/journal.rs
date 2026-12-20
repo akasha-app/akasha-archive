@@ -1,8 +1,9 @@
 use crate::error::Result;
 use crate::paths::create_private_dir;
+use crate::text::identity_name;
 use serde::{Deserialize, Serialize};
 use std::io::{Read, Seek, SeekFrom, Write};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::UNIX_EPOCH;
 
 const EXTENSION: &str = "jsonl";
@@ -64,6 +65,23 @@ pub(crate) enum Decision {
     },
 }
 
+impl Decision {
+    /// The file it is kept in: that of the document it is about.
+    fn file_name(&self) -> String {
+        let doc = match self {
+            Self::Mark { doc, .. } | Self::Unmark { doc, .. } => doc,
+            Self::Pair { a, b, .. } => a.min(b),
+            Self::Identify { id, .. }
+            | Self::Assume { id, .. }
+            | Self::Retire { id, .. }
+            | Self::Discard { id, .. }
+            | Self::Restore { id } => id,
+            Self::Alias { .. } | Self::Unalias { .. } => return format!("aliases.{EXTENSION}"),
+        };
+        format!("{}.{EXTENSION}", identity_name(doc))
+    }
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 pub(crate) struct Entry {
     pub at: i64,
@@ -97,9 +115,10 @@ impl JournalFile {
     }
 }
 
-/// The decisions every computer shares through the archive directory. Each
-/// computer appends to a file of its own, so a service that synchronizes the
-/// directory never has two versions of one file to choose between.
+/// The decisions every computer shares through the archive directory, one
+/// file for each document. A service that synchronizes the directory can set
+/// a second version of a file aside under another name. Every file here is
+/// read whatever its name, so both versions count.
 pub(crate) struct Journal {
     dir: PathBuf,
 }
@@ -115,31 +134,12 @@ impl Journal {
         Self { dir }
     }
 
-    fn path(&self, writer: &str) -> PathBuf {
-        self.dir.join(format!("{writer}.{EXTENSION}"))
-    }
-
-    pub fn has(&self, writer: &str) -> bool {
-        // iCloud Drive on older macOS versions replaces a file it evicted
-        // with a hidden placeholder of this name.
-        let evicted = self.dir.join(format!(".{writer}.{EXTENSION}.icloud"));
-        self.path(writer).exists() || evicted.exists()
-    }
-
-    pub fn create(&self, writer: &str, entries: &[Entry]) -> Result<()> {
-        let staged = self.dir.join(format!(".{writer}.staged"));
-        let text: String = entries.iter().map(|e| e.line() + "\n").collect();
-        std::fs::write(&staged, text)?;
-        std::fs::rename(&staged, self.path(writer))?;
-        Ok(())
-    }
-
     pub fn append(&self, entry: &Entry) -> Result<()> {
         let mut file = std::fs::OpenOptions::new()
             .create(true)
             .read(true)
             .append(true)
-            .open(self.path(&entry.by))?;
+            .open(self.dir.join(entry.decision.file_name()))?;
         let mut text = entry.line() + "\n";
         if file.metadata()?.len() > 0 {
             let mut last = [0u8; 1];
@@ -157,7 +157,13 @@ impl Journal {
 
     pub fn files(&self) -> Result<Vec<JournalFile>> {
         let mut files = Vec::new();
-        for entry in std::fs::read_dir(&self.dir)?.flatten() {
+        let entries = match std::fs::read_dir(&self.dir) {
+            Ok(entries) => entries,
+            // Nobody decided anything yet in an archive that is only read.
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(files),
+            Err(e) => return Err(e.into()),
+        };
+        for entry in entries.flatten() {
             let path = entry.path();
             let name = entry.file_name().to_string_lossy().into_owned();
             if name.starts_with('.') || path.extension() != Some(EXTENSION.as_ref()) {
@@ -178,20 +184,4 @@ impl Journal {
         files.sort_by(|a, b| a.name.cmp(&b.name));
         Ok(files)
     }
-}
-
-/// The state this computer keeps for an archive directory. It is named after
-/// the journal it writes, so a directory that was deleted and made anew does
-/// not inherit what the previous one was told.
-pub(crate) fn known_writer(states: &Path, journal: &Journal) -> Result<Option<String>> {
-    let mut found = Vec::new();
-    for entry in std::fs::read_dir(states)?.flatten() {
-        let name = entry.file_name().to_string_lossy().into_owned();
-        if let Some(writer) = name.strip_suffix(".sqlite3")
-            && journal.has(writer)
-        {
-            found.push((entry.metadata()?.modified().ok(), writer.to_string()));
-        }
-    }
-    Ok(found.into_iter().max().map(|(_, writer)| writer))
 }

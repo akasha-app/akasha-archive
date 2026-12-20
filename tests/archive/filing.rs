@@ -179,7 +179,7 @@ fn a_destination_whose_name_holds_a_backslash_is_refused() {
         json!({ "key": "k1", "text": "x", "destination": "x\\..\\..\\Outside.md" }),
     );
     assert_eq!(code, "invalid_destination");
-    assert!(!f.dir.path().join("data/Outside.md").exists());
+    assert!(!f.component().join("Outside.md").exists());
 }
 
 #[cfg(unix)]

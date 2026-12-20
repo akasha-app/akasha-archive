@@ -418,9 +418,7 @@ fn an_index_from_an_earlier_build_is_rebuilt() {
     let mut f = Fixture::new();
     f.save("g", "# Guide\n\nLamps.\n", json!({}));
     let diary = f.save("d", "# Diary\n\nSee [[Guide]].\n", json!({}));
-    let index = Fixture::paths_in(f.dir.path())
-        .index_dir()
-        .join("index.sqlite3");
+    let index = f.index();
     rusqlite::Connection::open(index)
         .unwrap()
         .execute_batch("DELETE FROM links; PRAGMA user_version = 0;")

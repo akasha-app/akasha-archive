@@ -28,12 +28,13 @@ pub enum ArchiveError {
     InvalidDestination(String),
     #[error("invalid configuration: {0}")]
     Configuration(String),
-    #[error("a document of another record can only be changed by its own secretary")]
+    #[error(
+        "the document belongs to a reference, which is only read; \
+         save a document of your own instead"
+    )]
     ForeignRecord,
-    #[error("no documents are read from a record of this name")]
-    UnknownRecord,
-    #[error("the archive of the other record cannot be read")]
-    UnreadableRecord,
+    #[error("the folder of the reference cannot be read now")]
+    UnreadableReference,
     #[error("an edited skill is already there")]
     SkillConflict,
     #[error("installing the skill failed: {0}")]
@@ -52,7 +53,7 @@ impl ArchiveError {
             Self::Trashed => "trashed",
             Self::NotInTrash => "not_in_trash",
             Self::AmbiguousCopy => "ambiguous_copy",
-            Self::Unreadable => "unreadable",
+            Self::Unreadable | Self::UnreadableReference => "unreadable",
             Self::KeyReused => "key_reused",
             Self::PassageMissing => "passage_missing",
             Self::PassageNotUnique => "passage_not_unique",
@@ -61,8 +62,6 @@ impl ArchiveError {
             Self::InvalidDestination(_) => "invalid_destination",
             Self::Configuration(_) => "invalid_configuration",
             Self::ForeignRecord => "foreign_record",
-            Self::UnknownRecord => "unknown_record",
-            Self::UnreadableRecord => "unreadable_record",
             Self::SkillConflict => "skill_conflict",
             Self::Install(_) => "install_error",
             Self::Storage(_) => "storage_error",

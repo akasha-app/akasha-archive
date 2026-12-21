@@ -4,6 +4,7 @@ mod archive {
     mod browsing;
     mod classification;
     mod discovery;
+    mod erasing;
     mod filing;
     mod meaning;
     mod merging;

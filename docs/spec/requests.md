@@ -15,7 +15,7 @@ akasha-archive --version
 
 The operation is one of `save`, `read`, `revise`, `search`, `similar`,
 `related`, `classify`, `suggest`, `decide`, `move`, `propose`, `repair`,
-`remove`, `merge`, `split`, `trash`, `restore`, `purge`, `vocabulary`,
+`remove`, `merge`, `split`, `trash`, `restore`, `purge`, `erase`, `vocabulary`,
 `refresh`, `browse`, `embed` and `status`. Stdin holds JSON objects, one after another;
 whitespace or newlines separate them. Empty stdin counts as one empty
 object. Each object gets one response on its own line of stdout. The
@@ -51,7 +51,7 @@ Any other arguments print the usage and fail without reading stdin.
 | `relative_path` | Responses | The path relative to the archive directory |
 | `version` | Requests and responses | SHA-256 of the file's bytes, in lower-case hex |
 | `record` | Responses | The name of the reference something comes from; left out for the own archive. Each result, each entry of `related`, each topic and tag and each entry of `records` has it, and so have the whole responses of `read` and `related` |
-| `unreadable` | Responses of lookups, `status` and `embed` | The names of the references that could not be read, or not in full; left out when there are none |
+| `unreadable` | Responses of lookups, `status`, `embed` and the `find` of `erase` | The names of the references that could not be read, or not in full; left out when there are none |
 | `repeat` | Responses to requests with a key | `true` when the response repeats a stored one |
 
 Dates are `YYYY-MM-DD`. A request field Archive does not know is ignored.
@@ -80,11 +80,24 @@ relative to the archive directory.
 | `trash` | nothing | `documents`, the latest removal first, each with `reference`, `title`, `path`, `relative_path`, `version`, `trashed_at`, `merged_into` |
 | `restore` | `reference`, optional `destination` | As `save` |
 | `purge` | `references` | `purged` |
+| `erase` | `find`, or `ids` | for `find` `items`, each with `id`, `in` and `reference`, and `still_in`; for `ids` `erased` and `unknown` |
 | `vocabulary` | `prefix` | `topics` (`name`, `aliases`), `tags` (`name`) |
 | `refresh` | nothing | `changed`, `moved`, `added`, `removed`, `unreadable`, `ambiguous`, `last_scan`, and `browse` with the response of `browse`, null when there are no pages, or an `error` when they could not be updated |
 | `browse` | nothing | `folder`, the counts `written`, `unchanged` and `removed`, and `edited`, the paths left as they were |
 | `embed` | optional `limit` | `embedded` and `remaining`, both in passages |
 | `status` | nothing | `archive_dir`, `index_dir`, `documents`, `last_scan`, `coverage`, `retry_period_days`, and `records` with the same of each reference that could be read, left out when there are none |
+
+In `erase`, `find` is the text to look for, as it is written. An `id` names
+what holds it and never repeats it. `in` is `document`, `trash`, `replaced`
+(the text a revision replaced), `proposal` or `retry` (an answer kept for a
+retry). `reference` is that of the document, when Archive knows it. Each entry
+of `still_in` has an `in` of `name` (a file name, topic, tag or alias, also
+one a document had before or one that was rejected), `reference` (a document of a reference) or
+`unreadable` (a file or folder that could not be searched), and `reference`
+when Archive knows it.
+`ids` lists IDs as `find` answered them. `erased` lists those that were erased,
+`unknown` those that name nothing, or a file that changed since. It carries
+`browse` with an `error` when the pages could not be updated.
 
 A `destination` ending in `/` names a folder. Save then names the file
 after its title, and Move keeps the file's name, as Restore does. Otherwise it names a file ending in `.md`. When Save or Revise wrote the

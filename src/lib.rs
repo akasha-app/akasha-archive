@@ -1,6 +1,7 @@
 mod archive;
 mod browse;
 mod embedder;
+mod erasure;
 mod error;
 mod index;
 mod journal;

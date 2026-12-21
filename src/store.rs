@@ -1,8 +1,9 @@
 use crate::archive::write_atomically;
+use crate::erasure::{contains, json_holds};
 use crate::error::Result;
 use crate::journal::{Decision, Entry, Journal};
 use crate::paths::turn;
-use crate::text::normalize;
+use crate::text::{normalize, sha256_hex};
 use crate::time::now_millis;
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use serde_json::Value;
@@ -10,6 +11,27 @@ use std::path::Path;
 
 pub(crate) const RETRY_PERIOD_DAYS: i64 = 30;
 pub(crate) const PROPOSAL_PREFIX: &str = "proposal-";
+
+/// What Archive keeps for itself that can hold a text.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Kept {
+    /// The bytes a revision of the document replaced, named with a digest of
+    /// them, since the next revision keeps others in their place.
+    Replaced(String, String),
+    /// A proposal by its number, and the document it is for.
+    Proposal(i64, String),
+    /// What is kept for retries under one key, named by a digest of the key
+    /// so that the name says nothing of it.
+    Retry(String),
+}
+
+fn retry_name(key: &str) -> String {
+    sha256_hex(key.as_bytes())[..16].to_string()
+}
+
+fn replaced_name(bytes: &[u8]) -> String {
+    sha256_hex(bytes)[..16].to_string()
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Mark {
@@ -146,6 +168,7 @@ impl Store {
     fn with(db: Connection, journal: Journal, writer: Option<String>) -> Result<Self> {
         db.execute_batch(
             "PRAGMA journal_mode = WAL;
+             PRAGMA secure_delete = ON;
              CREATE TABLE IF NOT EXISTS computer (
                  one INTEGER PRIMARY KEY, writer TEXT NOT NULL);
              CREATE TABLE IF NOT EXISTS receipts (
@@ -738,6 +761,134 @@ impl Store {
             .execute("DELETE FROM replaced WHERE doc = ?1", [doc])?;
         self.db
             .execute("DELETE FROM proposals WHERE doc = ?1", [doc])?;
+        Ok(())
+    }
+
+    pub fn kept_holding(&self, text: &str) -> Result<Vec<Kept>> {
+        let mut kept = Vec::new();
+        let mut statement = self
+            .db
+            .prepare("SELECT doc, text FROM replaced ORDER BY doc")?;
+        let rows = statement.query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, Vec<u8>>(1)?))
+        })?;
+        for row in rows {
+            let (doc, bytes) = row?;
+            if contains(&bytes, text.as_bytes()) {
+                kept.push(Kept::Replaced(doc, replaced_name(&bytes)));
+            }
+        }
+        let mut statement = self
+            .db
+            .prepare("SELECT id, doc, text FROM proposals ORDER BY id")?;
+        let rows = statement.query_map([], |row| {
+            Ok((
+                row.get::<_, i64>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+            ))
+        })?;
+        for row in rows {
+            let (id, doc, proposal) = row?;
+            // A proposal holds either the text sent, as it is, or a passage as
+            // JSON, and the text sent can itself look like JSON.
+            if contains(proposal.as_bytes(), text.as_bytes()) || json_holds(&proposal, text) {
+                kept.push(Kept::Proposal(id, doc));
+            }
+        }
+        let mut statement = self.db.prepare(
+            "SELECT key, input, response FROM receipts
+             UNION ALL SELECT key, input, '{}' FROM started_saves",
+        )?;
+        let rows = statement.query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+            ))
+        })?;
+        let mut names = std::collections::BTreeSet::new();
+        for row in rows {
+            let (key, input, response) = row?;
+            if contains(key.as_bytes(), text.as_bytes())
+                || json_holds(&input, text)
+                || json_holds(&response, text)
+            {
+                names.insert(retry_name(&key));
+            }
+        }
+        kept.extend(names.into_iter().map(Kept::Retry));
+        Ok(kept)
+    }
+
+    /// The documents whose recorded topics or tags hold the text, rejected
+    /// ones included, and None for each pending suggestion that holds it.
+    pub fn names_holding(&self, text: &str) -> Result<Vec<Option<String>>> {
+        let mut found = Vec::new();
+        let mut statement = self
+            .db
+            .prepare("SELECT DISTINCT doc, value FROM facets ORDER BY doc")?;
+        let rows = statement.query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?;
+        for row in rows {
+            let (doc, value) = row?;
+            if contains(value.as_bytes(), text.as_bytes()) && !found.contains(&Some(doc.clone())) {
+                found.push(Some(doc));
+            }
+        }
+        let mut statement = self
+            .db
+            .prepare("SELECT body FROM suggestions WHERE state = 'pending'")?;
+        let rows = statement.query_map([], |row| row.get::<_, String>(0))?;
+        for row in rows {
+            if json_holds(&row?, text) {
+                found.push(None);
+            }
+        }
+        Ok(found)
+    }
+
+    /// False when nothing of the kind is kept.
+    pub fn erase_kept(&self, kept: &Kept) -> Result<bool> {
+        let erased = match kept {
+            Kept::Replaced(doc, name) => match self.replaced(doc)? {
+                Some(bytes) if replaced_name(&bytes) == *name => self
+                    .db
+                    .execute("DELETE FROM replaced WHERE doc = ?1", [doc])?,
+                _ => 0,
+            },
+            Kept::Proposal(id, _) => self
+                .db
+                .execute("DELETE FROM proposals WHERE id = ?1", [id])?,
+            Kept::Retry(name) => {
+                let mut statement = self
+                    .db
+                    .prepare("SELECT key FROM receipts UNION SELECT key FROM started_saves")?;
+                let keys = statement
+                    .query_map([], |row| row.get::<_, String>(0))?
+                    .collect::<std::result::Result<Vec<_>, _>>()?;
+                let mut erased = 0;
+                for key in keys.iter().filter(|key| retry_name(key) == *name) {
+                    erased += self
+                        .db
+                        .execute("DELETE FROM receipts WHERE key = ?1", [key])?;
+                    erased += self
+                        .db
+                        .execute("DELETE FROM started_saves WHERE key = ?1", [key])?;
+                }
+                erased
+            }
+        };
+        Ok(erased > 0)
+    }
+
+    /// Empties the write-ahead log, which still holds what was erased. A
+    /// process that uses the store at this moment keeps it, and the next
+    /// one empties it.
+    pub fn finish_erasure(&self) -> Result<()> {
+        self.db
+            .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))?;
         Ok(())
     }
 

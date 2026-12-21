@@ -106,6 +106,11 @@ impl Trash {
         self.entry(&identity_name(id))
     }
 
+    /// None when it is a link, which is not used.
+    pub fn dir(&self) -> Option<&Path> {
+        (!self.dir.is_symlink()).then_some(self.dir.as_path())
+    }
+
     pub fn holds(&self, id: &str) -> bool {
         self.document(&identity_name(id)).is_some()
     }

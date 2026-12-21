@@ -28,3 +28,9 @@ and tags.
 A reader would choose which of several files carrying one identity is the
 original. Today Archive decides by the last known path, and the reader
 can only confirm the others as separate documents.
+
+## Erasing a text from names
+
+Erase would also take a text out of a file name, a topic, a tag or an alias,
+and out of the choices that recorded them. Today it names them among what
+still holds the text, and the reader renames them.

@@ -14,6 +14,7 @@ use std::path::{Component, Path, PathBuf};
 
 mod collection;
 mod discovery;
+mod erasing;
 mod proposals;
 mod references;
 
@@ -413,6 +414,7 @@ impl Archive {
             }
             "restore" => self.with_receipt(op, request, Self::restore),
             "purge" => self.with_receipt(op, request, Self::purge),
+            "erase" => self.erase(&request),
             "trash" => self.trash(),
             "read" => self.read(&request),
             "search" => self.search(&request),

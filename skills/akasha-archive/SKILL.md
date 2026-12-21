@@ -89,6 +89,10 @@ without a `version` only preview: show the user what would go and the
   brings one back.
 - `purge` with `references` erases documents from the trash for good.
   Name them to the user and call it only after they confirm those.
+- `erase` takes a text that must not be kept, such as a password, out of
+  every document and of what Archive keeps. `{"find": "..."}` lists `items`
+  and `still_in`; `{"ids": [...]}` cuts it for good. Call it only when the
+  user asks, and name what was found first.
 
 A move or removal does not rewrite links. Offer to `repair` the documents
 in `affected_links`.

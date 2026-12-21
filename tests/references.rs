@@ -713,3 +713,22 @@ fn commands_that_read_another_archive_for_the_first_time_do_not_disturb_each_oth
         }
     });
 }
+
+#[test]
+fn erasing_names_what_another_archive_holds_and_what_could_not_be_read() {
+    let p = pair();
+    let reference = p
+        .home
+        .save("Router.md", "# Router\n\nIt is plum-otter-4417.\n");
+    let found = p.work.ok("erase", json!({ "find": "plum-otter-4417" }));
+    assert_eq!(found["items"], json!([]));
+    assert_eq!(
+        found["still_in"],
+        json!([{ "in": "reference", "reference": format!("home/{reference}") }])
+    );
+    assert!(found.get("unreadable").is_none());
+    let rules = p.home.archive.join(".akasha/rules.json");
+    fs::write(&rules, "{").unwrap();
+    let found = p.work.ok("erase", json!({ "find": "plum-otter-4417" }));
+    assert_eq!(found["unreadable"], json!(["home"]));
+}

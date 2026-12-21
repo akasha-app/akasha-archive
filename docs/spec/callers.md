@@ -27,6 +27,7 @@ error codes and rules file are in the [request format](requests.md).
 | Look in the trash | Nothing | The documents in it, when each was removed and what it was merged into |
 | Restore | A reference in the trash and optionally a destination | The document's path and version |
 | Purge | References in the trash | The references erased |
+| Erase | A text, or the IDs found for it | What holds the text, or what was erased |
 | Look up vocabulary | A name or prefix | Matching topics, aliases and tags |
 | Refresh | Nothing | What was added, changed, moved or removed, what cannot be read and which copies need review |
 | Browse | Nothing | How many [pages of links](collection.md#browse-by-topic-and-tag) were written or removed, and which were left because someone edited them |

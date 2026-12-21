@@ -64,6 +64,34 @@ retry period ends.
 A document with a copy awaiting review cannot be removed until the copy
 is confirmed, because the copy would take over its reference.
 
+## Erase a text for good
+
+When something that must not be kept was written down, such as a password,
+Erase takes it out of the archive. Finding names everything that holds the text
+without repeating it: the documents, those in the trash, the text revisions
+replaced, the proposals kept from them and the answers kept for retries.
+Erasing then takes the IDs it named.
+
+From a document, in the archive or in the trash, Erase cuts out every
+occurrence of the text exactly as it was written and changes nothing else. It
+writes nothing in its place: to keep a sentence readable, revise it first. A
+document someone edited after it was found is left alone and its ID is unknown,
+so it has to be found again. What Archive kept for itself goes whole, so a
+repeated request whose answer was erased runs again. Search, Similar, Read and
+the [browsing pages](collection.md#browse-by-topic-and-tag) find nothing of the
+text afterwards, and the search indexes keep nothing of it on disk. Erasing
+cannot be undone.
+
+Erase changes no names. A file name, a topic, a tag or an alias that holds the
+text is named among what still holds it, as is a document of a
+[reference](collection.md#read-references), which Archive only reads. A file or
+folder that cannot be read is named too, since it was not searched. The
+choices kept about a document keep the names it had. A service that
+synchronizes the archive carries the cut documents to the other computers,
+but what each of them keeps for itself is erased there only by an Erase run
+there. Archive cannot reach backups, earlier file versions a service keeps,
+blocks a disk has not overwritten, or what an agent read.
+
 ## Merge and split
 
 A caller merges documents by choosing the one that remains and supplying

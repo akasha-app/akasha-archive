@@ -13,8 +13,10 @@ Keep the package version at `0.0.0`. Choose a new tag such as `v0.1.0` on
 a commit with green CI. Write release notes by hand and publish a GitHub
 Release. Pushing a tag alone does not start distribution.
 
-GitHub builds native archives on Apple Silicon and Linux x86_64 and ARM64
-with rustup. The tag supplies the version in temporary copies of the
+GitHub builds the archives for Linux on x86_64 and ARM64 with rustup, and
+the one for Apple Silicon on Linux in `nix develop .#cross`. A Mac then
+signs that archive and starts the program in it before anything is attached.
+The tag supplies the version in temporary copies of the
 manifests. The Nix job builds the tagged GitHub source archive and pins it
 in the Cachix cache. After all builds pass, the upload job attaches the
 tarballs and their SHA-256 files. A failed job can leave a published

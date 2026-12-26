@@ -42,11 +42,11 @@
       # The static build of ONNX Runtime that ort-sys would download itself,
       # with its notices.
       runtimeFor =
-        pkgs:
+        pkgs: target:
         let
           sources = builtins.fromJSON (builtins.readFile ./scripts/runtime.json);
           fetch = key: pkgs.fetchurl sources.${key};
-          archive = fetch pkgs.stdenv.hostPlatform.rust.rustcTarget;
+          archive = fetch target;
         in
         pkgs.runCommand "onnxruntime-static-1.31.0" { nativeBuildInputs = [ pkgs.xz ]; } ''
           mkdir -p "$out"
@@ -91,7 +91,7 @@
               ];
             };
             cargoExtraArgs = "--locked --bin akasha-archive --features local-search";
-            ORT_LIB_PATH = runtimeFor pkgs;
+            ORT_LIB_PATH = runtimeFor pkgs pkgs.stdenv.hostPlatform.rust.rustcTarget;
             ORT_PREFER_DYNAMIC_LINK = "0";
             strictDeps = true;
             buildInputs = lib.optionals pkgs.stdenv.hostPlatform.isDarwin [ pkgs.libiconv ];
@@ -125,8 +125,32 @@
           rust = pkgs.rust-bin.fromRustupToolchainFile ./rust-toolchain.toml;
         in
         {
+          # Builds for macOS on Linux: `just darwin` and the release. Apple's
+          # SDK is an input of the build alone; nothing of it is shipped.
+          cross = pkgs.mkShell {
+            packages = [
+              (rust.override { targets = [ "aarch64-apple-darwin" ]; })
+              pkgs.cargo-zigbuild
+              pkgs.just
+              pkgs.llvm # llvm-otool, to see what a binary links
+              pkgs.perl # Release stamping
+            ];
+            # What rustc targets by default; C sources follow it too.
+            MACOSX_DEPLOYMENT_TARGET = "11.0";
+            ORT_LIB_PATH = runtimeFor pkgs "aarch64-apple-darwin";
+            ORT_PREFER_DYNAMIC_LINK = "0";
+            SDKROOT = pkgs.runCommand "macos-sdk-26.1" { } ''
+              mkdir -p "$out"
+              tar -xJf ${
+                pkgs.fetchurl {
+                  url = "https://github.com/joseluisq/macosx-sdks/releases/download/26.1/MacOSX26.1.sdk.tar.xz";
+                  sha256 = "beee7212d265a6d2867d0236cc069314b38d5fb3486a6515734e76fa210c784c";
+                }
+              } -C "$out" --strip-components=1
+            '';
+          };
           default = pkgs.mkShell {
-            ORT_LIB_PATH = runtimeFor pkgs;
+            ORT_LIB_PATH = runtimeFor pkgs pkgs.stdenv.hostPlatform.rust.rustcTarget;
             ORT_PREFER_DYNAMIC_LINK = "0";
             packages = [
               rust

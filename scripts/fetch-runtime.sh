@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Fetch the same static archive as ort-sys and the corresponding notices.
 set -euo pipefail
-target=$(rustc -vV | awk '/^host:/ {print $2}')
+target=${1:-$(rustc -vV | awk '/^host:/ {print $2}')}
 dir=$PWD/target/onnxruntime/$target
 mkdir -p "$dir"
 fetch() {

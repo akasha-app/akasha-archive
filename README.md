@@ -27,13 +27,20 @@ designed but missing.
 
 ## Install
 
-With Nix, on macOS with Apple Silicon or Linux on x86_64 or ARM64:
+On macOS with Apple Silicon or Linux on x86_64 or ARM64, with
+[Homebrew](https://brew.sh):
+
+```sh
+brew install akasha-app/tap/akasha-archive
+```
+
+or with Nix:
 
 ```sh
 nix profile install github:akasha-app/akasha-archive
 ```
 
-Without Nix, download the archive for your platform and the matching
+Without either, download the archive for your platform and the matching
 `.sha256` file from [GitHub Releases](https://github.com/akasha-app/akasha-archive/releases).
 In a directory containing only that pair, run
 
@@ -54,7 +61,7 @@ To build from source instead, with a current stable Rust and a C compiler:
 cargo install --locked --git https://github.com/akasha-app/akasha-archive
 ```
 
-This leaves out searching by meaning, which the other two ways include. To
+This leaves out searching by meaning, which the other ways include. To
 build it in on macOS or Linux, run this in a clone of the repository. It
 needs `jq` and `xz`, and downloads ONNX Runtime:
 

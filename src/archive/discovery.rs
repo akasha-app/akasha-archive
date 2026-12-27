@@ -274,8 +274,8 @@ fn matching_text(
         .filter_map(|(key, mut hits)| {
             hits.retain(|h| section_score(h) > 0);
             hits.sort_by_key(|h| std::cmp::Reverse(section_score(h)));
-            let score = hits.first().map(&section_score).unwrap_or(0)
-                + hits.iter().map(&section_score).sum::<usize>();
+            let score = hits.first().map(section_score).unwrap_or(0)
+                + hits.iter().map(section_score).sum::<usize>();
             (!hits.is_empty()).then_some((score, key, hits))
         })
         .collect();

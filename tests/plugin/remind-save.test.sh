@@ -82,9 +82,9 @@ run() {
     local session="$1" answer="$2" extra="${3:-"{}"}"
     jq -nc --arg s "$session" --arg t "$transcript" --arg a "$answer" --arg cwd "$repo" --argjson x "$extra" \
         '{session_id: $s, transcript_path: $t, cwd: $cwd, hook_event_name: "Stop",
-          stop_hook_active: false, last_assistant_message: $a} + $x' |
-        env -i HOME="$root/home" CLAUDE_PLUGIN_DATA="${data-$root/data}" ${option:+"CLAUDE_PLUGIN_OPTION_REMIND_TO_SAVE=$option"} HOMEBREW_PREFIX="$root/none" \
-            PATH="${path:-$bin:/usr/bin:/bin}" /bin/bash "$hook" 2>&1
+          stop_hook_active: false, last_assistant_message: $a} + $x' >"$root/input.json"
+    env -i HOME="$root/home" CLAUDE_PLUGIN_DATA="${data-$root/data}" ${option:+"CLAUDE_PLUGIN_OPTION_REMIND_TO_SAVE=$option"} HOMEBREW_PREFIX="$root/none" \
+        PATH="${path:-$bin:/usr/bin:/bin}" /bin/bash "$hook" <"$root/input.json" 2>&1
 }
 
 check() {
@@ -181,7 +181,8 @@ ln -s "$bin/akasha-archive" "$root/no-jq/akasha-archive"
 path="$root/no-jq" check "jq not installed" quiet "$report" < <(prompt "Study")
 
 for input in "" "not json" "[]"; do
-    out=$(printf '%s' "$input" | env -i HOME="$root/home" PATH="$bin:/usr/bin:/bin" /bin/bash "$hook" 2>&1)
+    printf '%s' "$input" >"$root/input.json"
+    out=$(env -i HOME="$root/home" PATH="$bin:/usr/bin:/bin" /bin/bash "$hook" <"$root/input.json" 2>&1)
     status=$?
     if [[ $status != 0 || -n "$out" ]]; then
         printf 'FAIL input [%s]: status=%s got=[%s]\n' "$input" "$status" "$out"

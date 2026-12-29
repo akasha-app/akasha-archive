@@ -17,6 +17,16 @@ const SIMILARITY_THRESHOLD: f64 = 0.1;
 const CATCH_UP: usize = 64;
 const EMBEDDED_AT_ONCE: usize = 192;
 
+/// Told to a caller who could take an unanswered question for an empty
+/// archive.
+#[cfg(feature = "local-search")]
+const WITHOUT_MEANING: &str = "Nothing holds all of this wording, and searching by meaning is \
+     off. Try other words, or run `akasha-archive install model` (a download of about 130 MB) \
+     to find documents that say it differently.";
+#[cfg(not(feature = "local-search"))]
+const WITHOUT_MEANING: &str = "Nothing holds all of this wording, and this build cannot search \
+     by meaning. Try other words.";
+
 #[derive(Clone, Copy, PartialEq)]
 enum Mode {
     Both,
@@ -44,8 +54,26 @@ enum Cue<'a> {
 #[derive(Default)]
 struct TextMatches {
     docs: Vec<(Key, Vec<Hit>)>,
-    /// No document holds every word of the query.
-    loose: bool,
+    closeness: Closeness,
+}
+
+/// How much of the query the best documents hold.
+#[derive(Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
+enum Closeness {
+    #[default]
+    SomeWords,
+    Words,
+    Phrase,
+}
+
+impl Closeness {
+    fn name(self) -> &'static str {
+        match self {
+            Self::SomeWords => "some_words",
+            Self::Words => "words",
+            Self::Phrase => "phrase",
+        }
+    }
 }
 
 /// A document and its passage closest in meaning.
@@ -246,20 +274,24 @@ fn matching_text(
     // Only the strictest tier that matched is returned: ranking every
     // document that shares one word below a verbatim hit would bury the
     // passage the caller quoted under unrelated documents.
-    let tier = |hits: &[Hit]| -> u8 {
+    let tier = |hits: &[Hit]| {
         if hits.iter().any(|h| h.norm.contains(phrase)) {
-            2
+            Closeness::Phrase
         } else if !words.is_empty()
             && words
                 .iter()
                 .all(|w| hits.iter().any(|h| h.norm.contains(w.as_str())))
         {
-            1
+            Closeness::Words
         } else {
-            0
+            Closeness::SomeWords
         }
     };
-    let best_tier = by_doc.values().map(|hits| tier(hits)).max().unwrap_or(0);
+    let best_tier = by_doc
+        .values()
+        .map(|hits| tier(hits))
+        .max()
+        .unwrap_or_default();
     let section_score = |hit: &Hit| {
         let phrase_hits = hit.norm.matches(phrase.as_str()).count() * 10;
         phrase_hits
@@ -288,7 +320,7 @@ fn matching_text(
             .into_iter()
             .map(|(_, key, hits)| (key, hits))
             .collect(),
-        loose: best_tier == 0,
+        closeness: best_tier,
     })
 }
 
@@ -548,7 +580,9 @@ impl Archive {
         let text: Vec<Key> = by_text.docs.iter().map(|(key, _)| key.clone()).collect();
         let meaning: Vec<Key> = near.iter().map(|n| n.key.clone()).collect();
         // Sharing a few words with a question says less than answering it.
-        let order = if by_text.loose {
+        let closeness = by_text.closeness;
+        let loose = closeness == Closeness::SomeWords;
+        let order = if loose {
             fuse(&meaning, &text)
         } else {
             fuse(&text, &meaning)
@@ -571,6 +605,10 @@ impl Archive {
                     passages.push(passage);
                 }
             }
+            let mut reasons = reasons(!hits.is_empty(), near.contains_key(&key));
+            if !hits.is_empty() {
+                reasons[0]["match"] = json!(closeness.name());
+            }
             results.push(collection.marked(json!({
                 "reference": doc.id,
                 "relative_path": doc.path,
@@ -578,10 +616,15 @@ impl Archive {
                 "changed": collection.file_changed(doc),
                 "passages": passages,
                 "more_passages": hits.len() > PASSAGES_PER_RESULT,
-                "reasons": reasons(!hits.is_empty(), near.contains_key(&key)),
+                "reasons": reasons,
             })));
         }
-        Self::page(request, results, semantic, collections)
+        let unanswered = results.is_empty() || loose;
+        let mut response = Self::page(request, results, semantic, collections)?;
+        if unanswered && mode == Mode::Both && semantic == "unavailable" {
+            response["hint"] = json!(WITHOUT_MEANING);
+        }
+        Ok(response)
     }
 
     pub(super) fn similar(&mut self, request: &Request) -> Result<Value> {

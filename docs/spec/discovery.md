@@ -23,7 +23,9 @@ named.
 A text search finds a query of any length that appears verbatim within a
 line of a document's prose, in Japanese as in English, ignoring case and
 differences between full-width and half-width forms. When no document
-contains the whole query, Search returns those that share its words.
+contains the whole query, Search returns those that share its words. Each
+result says how much of the query its text holds, so that a caller can
+tell a document that answers from one that only shares a word.
 
 ## Search by meaning
 
@@ -46,7 +48,9 @@ never matches through the meaning of an earlier version of its text or
 through another model.
 
 When the model is missing or does not work, an ordinary lookup goes on
-with text alone and says so. A lookup restricted to semantic matches
+with text alone and says so. When a search then finds nothing that holds all
+of its words, it also says how to search by meaning, so that nobody takes
+a question in other words for one the archive cannot answer. A lookup restricted to semantic matches
 reports that it is unavailable instead of substituting text matches.
 
 ## Filters

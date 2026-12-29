@@ -26,6 +26,8 @@ pub enum ArchiveError {
     Malformed(String),
     #[error("invalid destination: {0}")]
     InvalidDestination(String),
+    #[error("the folder cannot be imported: {0}")]
+    InvalidFolder(String),
     #[error("invalid configuration: {0}")]
     Configuration(String),
     #[error(
@@ -60,6 +62,7 @@ impl ArchiveError {
             Self::SemanticUnavailable => "semantic_unavailable",
             Self::Malformed(_) => "malformed_request",
             Self::InvalidDestination(_) => "invalid_destination",
+            Self::InvalidFolder(_) => "invalid_folder",
             Self::Configuration(_) => "invalid_configuration",
             Self::ForeignRecord => "foreign_record",
             Self::SkillConflict => "skill_conflict",

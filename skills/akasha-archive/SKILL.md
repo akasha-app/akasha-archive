@@ -34,6 +34,12 @@ EOF
   `.md`. Give its path from the archive directory when the name is not
   unique.
 
+To file a whole folder of Markdown, `import` it with its absolute path as
+`folder`, and optionally `destination`, `topics`, `tags` and `kind` for all
+of it. Without `"confirmed": true` it only previews: show the user how many
+documents would go where and what would be `skipped`, and confirm only after
+they agree. Do not call `save` for each file.
+
 ## Find and cite
 
 - `search` with `query` and optional `filters` (`folder`, `date_from`,
@@ -42,6 +48,11 @@ EOF
   meaning; `reasons` says which of `text` and `semantic` found a result. A
   semantic match is a candidate: read the passage before you rely on it.
   `"mode": "text"` asks for wording alone.
+- A `text` reason with `"match": "some_words"` shares only a word or two and
+  is often unrelated. Never report it as found without reading it.
+- An empty result does not mean that nothing was written. Search again in
+  other words, and follow the `hint` when there is one: ask the user before
+  the download it names.
 - `similar` with a `reference` (optionally a `heading` path) or a `quote`.
 - `related` with a `reference`: links, backlinks, shared topics and tags,
   suggested and confirmed relations.

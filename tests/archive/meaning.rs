@@ -153,7 +153,7 @@ fn a_verbatim_match_leads_and_says_both_sources_found_it() {
     );
     assert_eq!(
         found["results"][0]["reasons"],
-        json!([{ "source": "text" }, { "source": "semantic" }])
+        json!([{ "source": "text", "match": "phrase" }, { "source": "semantic" }])
     );
 }
 
@@ -178,6 +178,15 @@ fn a_passage_with_another_meaning_is_not_a_semantic_match() {
     fill(&mut f, 3);
     let found = f.ok("search", json!({ "query": "night vision" }));
     assert!(references(&found).is_empty());
+}
+
+#[test]
+fn a_search_by_meaning_that_finds_nothing_carries_no_hint() {
+    let (mut f, _) = with_model("one");
+    guide(&mut f);
+    let found = f.ok("search", json!({ "query": "bread" }));
+    assert!(references(&found).is_empty());
+    assert!(found.get("hint").is_none(), "{found}");
 }
 
 #[test]

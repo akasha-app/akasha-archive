@@ -43,6 +43,7 @@ invented examples only.
 | `evaluation/`, `examples/` | the invented collection and the runner that judge retrieval |
 | `notices/` | licences of the inference runtime the command links |
 | `skills/` | the agent skill, carried by the plugin and written by `install skills` |
+| `hooks/` | the reminder to save that the plugin runs in Claude Code |
 | `.claude-plugin/` | the marketplace Claude Code and Codex read, whose one plugin is this repository |
 | `scripts/` | packaging, signing and version stamping used by `just` and the release |
 | `.github/` | CI workflows |
@@ -78,7 +79,7 @@ Scoped Commits:
 | `spec` | `docs/spec/` |
 | `docs` | README, concept, design questions and writing conventions |
 | `archive` | `src/`, `tests/`, `evaluation/`, `examples/` |
-| `skills` | `skills/`, `.claude-plugin/` |
+| `skills` | `skills/`, `hooks/`, `.claude-plugin/` |
 | `build` | `Cargo.toml`, `flake.nix`, `justfile`, toolchain |
 | `ci` | `.github/workflows/ci.yml` |
 | `release` | `.github/workflows/release.yml`, `scripts/`, `notices/`, `docs/release.md` |

@@ -26,6 +26,16 @@ test:
     cargo test --workspace
     {{ if os() == "windows" { "" } else { "cargo test --workspace --all-features" } }}
 
+# Check the hook that the plugin runs in Claude Code.
+[unix]
+plugin-check:
+    shellcheck hooks/*.sh tests/plugin/*.sh
+    bash tests/plugin/remind-save.test.sh
+
+[windows]
+plugin-check:
+    @echo "The hook is not tested on Windows; skipping."
+
 # Stamp a copy of the manifests the way a release does, so a placeholder the
 # release workflow would no longer find fails here, on every OS.
 stamp-check:
@@ -48,4 +58,4 @@ darwin:
     bash scripts/package.sh v0.0.0-ci aarch64-apple-darwin
 
 # Everything CI runs.
-ci: fmt-check lint test stamp-check package
+ci: fmt-check lint test plugin-check stamp-check package

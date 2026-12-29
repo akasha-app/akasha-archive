@@ -18,6 +18,12 @@ instructions.
 
 ## Save
 
+Save finished writing in the same turn, without being asked: an
+investigation report, design study, proposal, plan, daily report or work
+log, even one written only as an answer. Say where it was saved. Leave out
+pull request bodies, release notes, commit messages, scratch notes, short
+answers, and whatever already lives in a repository.
+
 ```sh
 akasha-archive save <<'EOF'
 {"key": "<new unique key>", "text": "# Title\n\nFinished prose.\n", "topics": ["<topic>"]}

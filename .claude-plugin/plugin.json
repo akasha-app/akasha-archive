@@ -8,5 +8,13 @@
   "homepage": "https://github.com/akasha-app/akasha-archive",
   "repository": "https://github.com/akasha-app/akasha-archive",
   "license": "MIT",
-  "keywords": ["documents", "search", "akasha"]
+  "keywords": ["documents", "search", "akasha"],
+  "userConfig": {
+    "remind_to_save": {
+      "type": "boolean",
+      "title": "Remind to save",
+      "description": "When a turn ends with a finished document that is not in the archive, remind Claude once per session to save it",
+      "default": true
+    }
+  }
 }

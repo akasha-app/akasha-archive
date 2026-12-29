@@ -188,3 +188,9 @@ The command can install a skill for Claude Code and Codex into a
 directory the reader chooses, without overwriting edits. The skill tells
 an assistant to save finished writing in Archive and to record what it
 learned in Cortex, and how to search, cite, suggest and revise records.
+
+In Claude Code, the plugin also reminds the assistant when a turn seems to
+end with a finished document that was not saved. It reminds at most once per
+session, saves nothing itself, and never keeps a turn from ending when
+something it needs is missing. The person can turn it off in the plugin's
+options.

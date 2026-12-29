@@ -1,0 +1,16 @@
+{
+  "description": "Reminds the agent to save a finished document that is not in the archive",
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/remind-save.sh\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

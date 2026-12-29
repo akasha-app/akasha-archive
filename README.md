@@ -85,6 +85,10 @@ codex plugin marketplace add akasha-app/akasha-archive
 codex plugin add akasha-archive@akasha-archive
 ```
 
+In Claude Code the plugin also reminds the assistant, at most once per session,
+when it finished a document and did not save it. This needs `bash`, `jq` and
+`perl`. Turn it off with the plugin's "Remind to save" option.
+
 For another assistant or a single project, the command can write the skill
 it was built with into a directory. Use either this or the plugin, or the
 assistant sees the skill twice:

@@ -427,3 +427,51 @@ fn an_index_from_an_earlier_build_is_rebuilt() {
     let related = f.ok("related", json!({ "reference": diary["reference"] }));
     assert_eq!(related["links"].as_array().unwrap().len(), 1);
 }
+
+fn wording(found: &Value) -> Vec<&str> {
+    found["results"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["reasons"][0]["match"].as_str().unwrap())
+        .collect()
+}
+
+#[test]
+fn a_result_says_how_much_of_the_query_its_text_holds() {
+    let mut f = Fixture::new();
+    evening(&mut f);
+    for (query, expected) in [
+        ("dim red lamp", "phrase"),
+        ("lamp adjusted dim", "words"),
+        ("lamp for the kitchen", "some_words"),
+    ] {
+        let found = f.ok("search", json!({ "query": query }));
+        assert_eq!(wording(&found)[0], expected, "{query}");
+    }
+}
+
+#[test]
+fn a_search_without_the_model_that_answers_nothing_says_what_was_not_tried() {
+    let mut f = Fixture::new();
+    evening(&mut f);
+    for query in ["preserving night vision", "lamp for the kitchen"] {
+        let found = f.ok("search", json!({ "query": query }));
+        assert!(found["hint"].is_string(), "{query}: {found}");
+    }
+}
+
+#[test]
+fn a_search_that_was_answered_or_wanted_text_alone_carries_no_hint() {
+    let mut f = Fixture::new();
+    evening(&mut f);
+    for request in [
+        json!({ "query": "dim red lamp" }),
+        json!({ "query": "dim red lamp", "cursor": "10" }),
+        json!({ "query": "preserving night vision", "mode": "text" }),
+        json!({ "filters": { "topic": "Unknown" } }),
+    ] {
+        let found = f.ok("search", request.clone());
+        assert!(found.get("hint").is_none(), "{request}: {found}");
+    }
+}

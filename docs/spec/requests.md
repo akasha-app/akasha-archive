@@ -65,8 +65,8 @@ relative to the archive directory.
 | `save` | `key`, `text`; hints `destination`, `title`, `date`, `kind`, `topics`, `tags`, `related` | `reference`, `path`, `relative_path`, `version`, `unresolved_links`, `repeat` |
 | `read` | `reference` or `path`, or a proposal's reference | `reference`, `path`, `relative_path`, `title`, `text`, `version`, `changed`, `classification`, `replaced`; for a proposal `reference`, `document`, `text` |
 | `revise` | `reference` or `path`, `version`, and `text` or `passage` (`old`, `new`) | `outcome`, `reference`; when applied `version`, `path`, `relative_path`, `unresolved_links`; when stale `current_version`, `proposal`; when kept separately `proposal` |
-| `search` | `query`, `filters`, `mode`, `limit`, `cursor` | `results`, `more`, `cursor`, `sources`, `last_scan` |
-| `similar` | `reference` or `path` with optional `heading`, or `quote` with optional `reference`; `mode`, `limit`, `cursor` | As `search`; each result also has `rejected` and `score`, and no `more_passages` |
+| `search` | `query`, `filters`, `mode`, `limit`, `cursor` | `results`, `more`, `cursor`, `sources`, `last_scan`, `hint` |
+| `similar` | `reference` or `path` with optional `heading`, or `quote` with optional `reference`; `mode`, `limit`, `cursor` | As `search`; each result also has `rejected` and `score`, and no `more_passages`; no `match` and no `hint` |
 | `related` | `reference` or `path` | `reference`, `links`, `unresolved`, `backlinks`, `shared`, `suggested`, `confirmed` |
 | `classify` | `reference` or `path`; `set` with `date`, `kind`, `topics`, `tags`; `clear` with `date: true`, `kind: true`, `topics`, `tags` | `reference`, `classification` |
 | `suggest` | `reference` or `path` with `topics`, `tags`, `related`; or `alias` (`topic`, `alias`) | `suggestions`, each with `id` and `suggestion` |
@@ -143,7 +143,11 @@ the `passage` object as JSON in its `text`.
 `topic`, `tag` and `explicit_only`. A result has `reference`,
 `relative_path`, `title`, `changed`, `passages` (each a `heading` path
 and an `excerpt`), `more_passages` and `reasons` (each with a `source`
-of `text` or `semantic`, or `filter` when the request had no query).
+of `text` or `semantic`, or `filter` when the request had no query). A
+reason of `text` has a `match`: `phrase` when the document holds the whole
+query, `words` when it holds each of its words, and `some_words` when it
+only shares some. `hint` is a sentence for the caller, left out unless a
+search without the model found at most `some_words`.
 `sources` gives `text` as `available` and `semantic` as `available`,
 `partial` when passages wait to be embedded, or `unavailable`. The
 `coverage` in `status` says `complete` instead of `available`. `cursor` is

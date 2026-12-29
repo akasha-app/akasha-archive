@@ -42,6 +42,11 @@ EOF
   meaning; `reasons` says which of `text` and `semantic` found a result. A
   semantic match is a candidate: read the passage before you rely on it.
   `"mode": "text"` asks for wording alone.
+- A `text` reason with `"match": "some_words"` shares only a word or two and
+  is often unrelated. Never report it as found without reading it.
+- An empty result does not mean that nothing was written. Search again in
+  other words, and follow the `hint` when there is one: ask the user before
+  the download it names.
 - `similar` with a `reference` (optionally a `heading` path) or a `quote`.
 - `related` with a `reference`: links, backlinks, shared topics and tags,
   suggested and confirmed relations.

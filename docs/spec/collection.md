@@ -13,6 +13,27 @@ go to an inbox visible in ordinary searches. A name collision leaves
 the existing document intact and gives the newcomer a distinct name.
 The writer gets the actual path even if further organization fails.
 
+## Import a folder
+
+Writing kept elsewhere, such as the folder of a note-taking app, can be
+filed at once. Archive copies every Markdown file below the folder and
+keeps the folders they were in, so links between them still work. It never
+changes the folder it reads, and it replaces no document: when one already has
+the place of a file, everything new goes into another folder beside it. Each copy is a
+document like any other saved one. Its own front matter counts before what
+the caller says about the whole folder.
+
+Without a confirmation, an import only shows what it would file and where. A
+file whose text the archive already holds is skipped, so an import that
+was interrupted, or whose folder has grown, can be repeated. One that was
+revised in the archive since counts as new. Links from new documents to ones
+filed elsewhere before stay visible as unresolved. Hidden files and folders,
+links and files other than Markdown are passed over, and a file that cannot be
+read is named.
+
+To read another archive without copying it, name it as a
+[reference](#read-references).
+
 ## Date and kind
 
 A record can carry a date and a kind. The date is the day the writing

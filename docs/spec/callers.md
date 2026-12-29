@@ -12,6 +12,7 @@ error codes and rules file are in the [request format](requests.md).
 | Operation | Starts from | Returns |
 | --- | --- | --- |
 | Save | Finished Markdown and optional hints | The document's reference, path, version and unresolved links |
+| Import | A folder outside the archive, optionally a destination and hints for all of it, and a confirmation | A preview of what would be filed where, or the filed documents, and what was skipped |
 | Read | A reference | The current text, path, version, classification and the text the last revision replaced |
 | Revise | A reference, the version read and new text or a passage to replace | Applied, kept separately or stale |
 | Search, similar, related | See [search and discovery](discovery.md) | Results with references, passages and reasons |

@@ -34,6 +34,12 @@ EOF
   `.md`. Give its path from the archive directory when the name is not
   unique.
 
+To file a whole folder of Markdown, `import` it with its absolute path as
+`folder`, and optionally `destination`, `topics`, `tags` and `kind` for all
+of it. Without `"confirmed": true` it only previews: show the user how many
+documents would go where and what would be `skipped`, and confirm only after
+they agree. Do not call `save` for each file.
+
 ## Find and cite
 
 - `search` with `query` and optional `filters` (`folder`, `date_from`,

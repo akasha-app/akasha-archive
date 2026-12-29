@@ -133,6 +133,19 @@ akasha-archive browse < /dev/null
 
 Every later `refresh` updates the pages. Delete the folder to stop it.
 
+## Bring in what you already wrote
+
+To file the Markdown files of another folder, look at what would happen
+first:
+
+```sh
+echo '{"folder": "/Users/robin/Old notes"}' | akasha-archive import
+```
+
+The same request with `"confirmed": true` files copies of them under
+`Old notes/` and leaves the folder as it was. Repeating it files only what
+is new. See [the details](docs/spec/collection.md#import-a-folder).
+
 ## Read other archives
 
 An assistant at work can find what you file at home without being able to

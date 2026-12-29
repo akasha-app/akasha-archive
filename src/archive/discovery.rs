@@ -287,7 +287,11 @@ fn matching_text(
             Closeness::SomeWords
         }
     };
-    let best_tier = by_doc.values().map(|hits| tier(hits)).max().unwrap_or_default();
+    let best_tier = by_doc
+        .values()
+        .map(|hits| tier(hits))
+        .max()
+        .unwrap_or_default();
     let section_score = |hit: &Hit| {
         let phrase_hits = hit.norm.matches(phrase.as_str()).count() * 10;
         phrase_hits

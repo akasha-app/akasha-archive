@@ -15,6 +15,7 @@ use std::path::{Component, Path, PathBuf};
 mod collection;
 mod discovery;
 mod erasing;
+mod importing;
 mod proposals;
 mod references;
 
@@ -399,6 +400,7 @@ impl Archive {
         }
         match op {
             "save" => self.save_once(request),
+            "import" => self.with_receipt(op, request, Self::import),
             "revise" => self.with_receipt(op, request, Self::revise),
             "classify" => self.with_receipt(op, request, Self::classify),
             "suggest" => self.with_receipt(op, request, Self::suggest),

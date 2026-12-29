@@ -154,7 +154,9 @@
             ORT_PREFER_DYNAMIC_LINK = "0";
             packages = [
               rust
+              pkgs.jq # What the plugin's hook needs
               pkgs.just
+              pkgs.shellcheck
             ]
             ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isDarwin [ pkgs.libiconv ];
           };
